@@ -106,3 +106,16 @@ test('installed hooks report the runtime and CLI they run, in every format', (t)
   }
   assert.equal(hookTarget('shell', env), undefined);
 });
+
+test('CR30 iTerm2 cc-status hooks are reported as a second tab status writer', (t) => {
+  const sb = sandbox(t), ctx = sb.ctx();
+  create(ctx, { agent: 'claude', cwd: sb.root, name: 'tab-writer' });
+  stamp(ctx, 'tab-writer', { conversation: 'exact' });
+  const file = installHooks('claude', CLI, sb.env);
+  const tabStatus = () => doctor(ctx, sb.env).filter((finding) => finding.code === 'tab-status');
+  assert.equal(tabStatus().length, 0);
+  const settings = JSON.parse(readFileSync(file, 'utf8'));
+  settings.hooks.Stop.push({ hooks: [{ type: 'command', command: '/synthetic/iterm2/cc-status' }] });
+  writeFileSync(file, JSON.stringify(settings));
+  assert.equal(tabStatus().length, 1);
+});

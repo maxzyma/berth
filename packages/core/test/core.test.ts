@@ -61,6 +61,12 @@ test('C2 new runs the launch template, stamps metadata, picks a unique name', as
   assert.deepEqual(argv, ['claude', 'launch', '--model', 'opus']);
   assert.match(sb.tmux('show-options', '-t', '=api:', 'set-titles-string'), /#S/, 'tmux sends the session name as title');
   assert.match(sb.tmux('show-options', '-t', '=api:', 'set-titles'), /on/);
+  // The title is expanded per client; iTerm2 clients get the name alone (spec §7.4).
+  const title = sb.tmux('show-options', '-qv', '-t', '=api:', 'set-titles-string').trim();
+  sb.tmux('set-option', '-t', '=api:', '@berth_state', 'done');
+  const expand = (termtype: string) => sb.tmux('display-message', '-p', '-t', '=api:', title.replaceAll('#{client_termtype}', termtype)).trim();
+  assert.equal(expand('iTerm2 3.7.0'), 'api');
+  assert.equal(expand('xterm.js(6.1.0)'), '✓ api');
   const row = rows(sb).find((r) => r.name === 'api');
   assert.equal(row?.agent, 'claude');
   assert.equal(row?.origin, 'none');

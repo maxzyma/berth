@@ -8,14 +8,29 @@ import { shellSplit } from '../shell.js';
 import { executableOnPath } from '../tools.js';
 import { getAdapter } from '../agents/registry.js';
 import { list } from './sessions.js';
+import { agentRoot } from '../agents/roots.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** What a finding is about, so hosts act on it without parsing its wording. */
 export type FindingCode = 'environment' | 'legacy-snapshots' | 'unknown-agent' | 'agent-version' | 'cwd-missing'
-  | 'binding' | 'recovery' | 'executable-missing' | 'profile-unknown' | 'hooks' | 'hooks-silent' | 'conversation-unbound';
+  | 'binding' | 'recovery' | 'executable-missing' | 'profile-unknown' | 'hooks' | 'hooks-silent' | 'conversation-unbound' | 'tab-status';
 
 /** Findings that restate a `SessionRow` field, so a host showing the row need not repeat them. */
 /** A live session that keeps a stale hook configuration (spec §4.2). */
 const HOOKS_SILENT = 'hooks are not reporting from this session: it is still using hook configuration it loaded earlier. Restart the session, for example by exiting the agent and resuming the conversation, to load the current configuration';
+
+/** iTerm2's own Claude Code status utility writes the tab status Berth writes (spec §7.4). */
+const TAB_STATUS = "iTerm2's cc-status hooks also write this profile's iTerm2 tab status, so tabs show whichever wrote last. Remove the cc-status entries from Claude Code's settings.json hooks to keep one writer";
+
+function writesTabStatus(profile: AgentProfile): boolean {
+  try {
+    const settings = JSON.parse(readFileSync(join(agentRoot('claude', profile.environment), 'settings.json'), 'utf8')) as { hooks?: Record<string, { hooks?: { command?: unknown }[] }[]> };
+    return Object.values(settings.hooks ?? {}).flat().some((group) => (group.hooks ?? []).some((hook) => /(^|\/)cc-status(\s|$)/.test(String(hook.command ?? ''))));
+  } catch {
+    return false;
+  }
+}
 
 export const ROW_FINDING_CODES: ReadonlySet<FindingCode> = new Set(['binding', 'hooks', 'hooks-silent', 'profile-unknown', 'conversation-unbound', 'recovery']);
 
@@ -36,6 +51,7 @@ export function doctor(ctx: Context, env = ctx.env): Finding[] {
   if (ctx.config.legacySnapshotRoot) findings.push({ code: 'legacy-snapshots', problem: `Legacy snapshots require endpoint verification: ${ctx.config.legacySnapshotRoot}. After verifying the source server, use berth restore with an explicit snapshot directory.` });
   if (environment.checks.some(check => ['platform', 'tmux'].includes(check.id) && !check.ok)) return findings;
   const checkedProfiles = new Set<string>();
+  const checkedTabStatus = new Set<string>();
   const checkedVersions = new Set<string>();
   const inspectVersion = versionInspector(env);
   for (const row of list(ctx)) {
@@ -71,6 +87,13 @@ export function doctor(ctx: Context, env = ctx.env): Finding[] {
       if (!checkedProfiles.has(key)) {
         checkedProfiles.add(key);
         findings.push({ session: row.name, code: 'hooks', installHooksFor: row.agent, profile: row.profile, problem: `hooks for ${adapter.displayName} ${row.hooks === 'broken' ? 'are incomplete or have missing runtime files' : 'are not installed'} in this session profile` });
+      }
+    }
+    if (row.agent === 'claude' && row.profile) {
+      const key = profileKey(row.agent, row.profile);
+      if (!checkedTabStatus.has(key)) {
+        checkedTabStatus.add(key);
+        if (writesTabStatus(row.profile)) findings.push({ session: row.name, code: 'tab-status', severity: 'info', problem: TAB_STATUS });
       }
     }
     if (row.hooksSilent) findings.push({ session: row.name, code: 'hooks-silent', problem: HOOKS_SILENT });

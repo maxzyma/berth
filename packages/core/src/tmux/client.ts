@@ -142,10 +142,13 @@ export class Tmux {
   /**
    * Make tmux send the session's name, prefixed by its agent state, as the
    * outer terminal's title (OSC 2). Per session, so switch-client updates it.
+   * Expanded per client: iTerm2 shows state in its tab status (spec §7.4), so
+   * its title carries the name alone.
    */
   setTitle(name: string): void {
     const glyph = '#{?#{==:#{@berth_state},working},● ,}#{?#{==:#{@berth_state},waiting},◐ ,}#{?#{==:#{@berth_state},done},✓ ,}';
-    this.run(['set-option', '-t', `=${name}:`, 'set-titles', 'on', ';', 'set-option', '-t', `=${name}:`, 'set-titles-string', `${glyph}#S`], true);
+    const title = `#{?#{m/ri:^iTerm2,#{client_termtype}},,${glyph}}#S`;
+    this.run(['set-option', '-t', `=${name}:`, 'set-titles', 'on', ';', 'set-option', '-t', `=${name}:`, 'set-titles-string', title], true);
   }
 
   renameSession(from: string, to: string): void {

@@ -1349,7 +1349,7 @@ name/title/task text is suppressed. Cards use at most
   `${sequence}`, the OSC 2 title, which VS Code records only on unnamed
   terminals — another reason Berth's terminals are unnamed. Berth turns on
   tmux's `set-titles` for its sessions with the session name prefixed by the
-  state glyph, and the layout makes tab titles use `${sequence}`, so a tab
+  state glyph (iTerm2 clients get the name alone, §7.4), and the layout makes tab titles use `${sequence}`, so a tab
   reads like "● work" and follows its session state. The layout leaves
   `terminal.integrated.tabs.description` alone: `${progress}` resolves to
   codicon syntax such as `$(loading~spin)`, which the terminal panel's tab
@@ -1691,7 +1691,16 @@ sequence `OSC 21337 ; indicator=<colour> ; status=<text> ; status-color=<colour>
 a dot and a subtitle for working, waiting (with the latest note) and done,
 cleared when there is no state. It writes no badge, tab colour or
 notification, and no OSC 9;4, which older iTerm2 versions show as notification
-text.
+text. The tab status is then the one place an iTerm2 tab shows state: the tmux
+title Berth sets (§6) is expanded per client and carries the session name
+alone for iTerm2 clients.
+
+A tab status has room for one writer. iTerm2 ships its own Claude Code
+integration, `cc-status`, installed as Claude Code hooks; it writes the same
+sequence on other events and in other colours, so a tab shows whichever wrote
+last. `berth doctor` reports those hooks in a profile Berth observes
+(`tab-status`); Berth does not remove them, since they are the user's
+configuration (§9).
 
 ### 7.5 Requirements and coexistence
 
