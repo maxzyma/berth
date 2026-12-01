@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.14
+
+### Recovery
+
+- Sessions closed while the computer shuts down come back after the restart. Before, an agent the shutdown ended moments ahead of tmux could be recorded as ended on purpose and left out of recovery. A session now counts as ended on purpose only when its tmux server is still running a minute after the session closed.
+- An agent that exits with an error or is killed keeps its session: the row shows a failed recovery with the exit status, and Retry Recovery brings the conversation back. A clean exit closes the session as before. This applies to sessions created or recovered from this version on.
+
+### iTerm2
+
+- An iTerm2 tab shows state once, in its tab status; the tab title carries the session name alone. `berth doctor` reports iTerm2's own Claude Code hooks when they write the same tab status.
+
 ## 0.4.13
 
 ### Session list
