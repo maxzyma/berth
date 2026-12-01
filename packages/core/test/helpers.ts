@@ -120,7 +120,14 @@ export function sandbox(t: TestContext, overrides: Record<string, { launch?: str
   t.after(() => {
     spawnSync('tmux', ['-L', socket, 'kill-server'], { env });
     if (process.env.BERTH_KEEP_SANDBOX) process.stderr.write(`kept sandbox: ${root}\n`);
-    else rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    else {
+      // kill-server fires close hooks whose markers can land after rmSync listed the
+      // directory; its own retries do not list again, so remove from the top again.
+      for (let attempt = 0; ; attempt += 1) {
+        try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); break; }
+        catch (error) { if (attempt === 4) throw error; }
+      }
+    }
   });
   return sb;
 }
