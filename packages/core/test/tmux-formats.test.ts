@@ -13,6 +13,7 @@ const LITERAL = "literal #{session_name} #S ## #(printf noop) 'quoted'";
 test('CR68 normal closure evidence survives format-looking state paths', async (t) => {
   const sb = sandbox(t);
   const ctx = createContext({ ...sb.env, BERTH_STATE_DIR: sb.makeDir(LITERAL) });
+  create(ctx, { agent: 'shell', cwd: sb.root, name: 'outlives' }); // a closure settles only in a server that outlives it
   create(ctx, { agent: 'shell', cwd: sb.root, name: 'victim' });
   const saved = ctx.store.newest()!.sessions.find((row) => row.name === 'victim')!;
   ctx.tmux.killSession('victim');

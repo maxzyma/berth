@@ -17,6 +17,8 @@ export interface LiveSession {
   /** The tmux server's start time and pid: names one server lifetime. */
   serverStart: string;
   sessionId: string;
+  /** How the active pane's process failed, when tmux kept the pane (spec §5.4). */
+  exited?: string;
 }
 
 const TEST_SOCKET_PREFIX = 'berth-test-';
@@ -59,14 +61,14 @@ export class Tmux {
   }
 
   listSessions(): LiveSession[] {
-    const fields = ['session_name', 'session_attached', '?session_path,#{session_path},#{pane_current_path}', 'start_time', 'pid', 'session_id', ...META_KEYS.map((k) => `@berth_${k}`)];
+    const fields = ['session_name', 'session_attached', '?session_path,#{session_path},#{pane_current_path}', 'start_time', 'pid', 'session_id', 'pane_dead', 'pane_dead_status', 'pane_dead_signal', ...META_KEYS.map((k) => `@berth_${k}`)];
     const result = this.run(['list-sessions', '-F', formatFields(fields)], true);
     if (!result.ok) {
       if (/no server running|No such file or directory|Connection refused/i.test(result.stderr)) return [];
       throw new BerthError(`Cannot read tmux sessions: ${result.stderr.trim()}`, ExitCode.failure);
     }
     return readFields(result.stdout, fields.length).map((fields) => {
-        const [name, attached, path, start, pid, sessionId, ...values] = fields;
+        const [name, attached, path, start, pid, sessionId, dead, status, signal, ...values] = fields;
         const serverStart = `${start}-${pid}`;
         const meta: SessionMeta = {};
         META_KEYS.forEach((key, i) => {
@@ -79,7 +81,8 @@ export class Tmux {
             } else meta[key] = value;
           }
         });
-        return { name, attachedClients: Number(attached) || 0, path, meta, serverStart, sessionId };
+        const exited = dead === '1' ? (signal ? `signal ${signal}` : `status ${status || 'unknown'}`) : undefined;
+        return { name, attachedClients: Number(attached) || 0, path, meta, serverStart, sessionId, ...(exited ? { exited } : {}) };
       });
   }
 
@@ -95,6 +98,12 @@ export class Tmux {
     const result = this.run(['display-message', '-p', '-t', `=${name}:`, formatFields(['pane_current_path'])], true);
     const path = result.ok ? readFields(result.stdout, 1)[0]?.[0] : undefined;
     return result.ok && path ? path : undefined;
+  }
+
+  /** Keep an agent's pane when its process fails, so the exit can be inspected and retried; a clean exit still closes it. */
+  keepFailedPane(name: string): void {
+    // An older tmux without `failed` closes the pane on any exit, as it always did.
+    if (!this.run(['set-option', '-w', '-t', `=${name}:`, 'remain-on-exit', 'failed'], true).ok) this.run(['set-option', '-w', '-t', `=${name}:`, 'remain-on-exit', 'off'], true);
   }
 
   hasSession(name: string): boolean {

@@ -125,7 +125,7 @@ export function retryRecovery(ctx: Context, name: string): RestoreResult {
       return { name, outcome: 'skipped-name-conflict', detail: COLLISION_HINT };
     }
     if (live) {
-      const status = recoveryStatus(ctx.tmux, name, live.meta).recovery;
+      const status = recoveryStatus(ctx.tmux, name, live.meta, live.exited).recovery;
       if (status !== 'failed' && status !== 'unconfirmed') throw new BerthError('This session has no failed or unconfirmed recovery to retry.');
       takeSnapshot(ctx);
     }

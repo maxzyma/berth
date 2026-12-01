@@ -704,7 +704,13 @@ When the agent exits, the session ends — Berth does not leave a stray shell.
   Paths embedded in tmux hook commands remain literal through both tmux format
   expansion and shell parsing. Only explicit runtime placeholders may expand;
   format-looking directory or executable names cannot redirect a hook.
-  Snapshots exclude closed identities; abrupt server loss retains recovery data.
+  A closure settles once its tmux server has kept running for 60 seconds after
+  it; snapshots exclude settled closures only. A closure still settling
+  hides the session and holds its recovery, and keeps its record. A shutdown ends agents
+  moments before the server, and a killed server closes its sessions together,
+  so an unsettled closure whose server has ended is part of that ending: the
+  session waits to be restored, as after abrupt server loss. The closure that
+  empties a server, such as its last session's, therefore never settles.
   Recovery waits out a live server owner whose missing session is still closing,
   so a delayed closure marker cannot race a new launch.
   Legacy records without lifecycle identity keep their existing recovery behavior.
@@ -970,9 +976,14 @@ panes remain untouched and receive a deferred-reattachment message in the script
   are not live now, and were not forgotten. A server that ends (reboot, crash)
   fires no hook, so without this the first session started after a reboot
   would snapshot a world without the others and they would never come back.
-  A session missing from the same server ended on purpose (the agent exited,
-  it was killed) and is dropped, also across a rename. `berth forget
-  <session>` (VS Code: *Forget Session…* on a stopped row) gives one up.
+  A shutdown may still close some sessions first, by ending their agents
+  while the server runs; such a closure never settles (§5.2) and the session is
+  carried forward like the others.
+- A session missing from the same server after a settled closure ended on
+  purpose and is dropped, also across a rename: its agent exited cleanly, or
+  the session was killed. An agent that fails does not close its session
+  (§5.4), so a crash is never read as an ending. `berth forget <session>`
+  (VS Code: *Forget Session…* on a stopped row) gives up a stopped session.
 - Retention: newest K snapshots (default 5).
 - Snapshots contain conversation text and are never meant for version control.
 
@@ -981,6 +992,12 @@ panes remain untouched and receive a deferred-reattachment message in the script
 - `ensure` reads live tmux first; if a managed session is missing, it rebuilds
   from the newest snapshot. After a reboot there is no tmux server, so the
   snapshot is the only source.
+- An agent session keeps its pane when the agent's process fails: a non-zero
+  exit status or a signal. A clean exit closes the session. The kept session
+  reports failed recovery with the exit status or signal, its output stays
+  inspectable, and Retry Recovery reissues the same bound conversation. This
+  uses tmux `remain-on-exit failed`; a tmux without that value closes the
+  session on any exit. Sessions Berth did not launch keep their own setting.
 - A rebuilt agent session requires an exact conversation ID and a resume
   template. Missing IDs, missing directories, missing executables and binding
   conflicts produce distinct skipped results. No failure silently starts a new
@@ -989,8 +1006,8 @@ panes remain untouched and receive a deferred-reattachment message in the script
   with tmux's configured default shell; an omitted respawn command would repeat
   the staging process and is not a successful launch.
 - Issuing the resume command is `resume-requested`, not confirmation. A guarded
-  start hook for the exact expected ID confirms recovery and restores normal
-  pane exit behavior. A different ID reports
+  start hook for the exact expected ID confirms recovery; from then on only a
+  failed exit keeps the pane. A different ID reports
   failed recovery and preserves the expected ID. A process that exits before confirmation leaves
   its pane and diagnostic output available and reports failure.
 - Without a matching acknowledgement within 30 seconds, recovery is unconfirmed:

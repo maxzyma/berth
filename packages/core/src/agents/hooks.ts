@@ -224,7 +224,7 @@ export function handleHook(agentId: string, event: string, stdin: string, env = 
         const dead = tmux.run(['display-message', '-p', '-t', pane, '#{pane_dead}'], true).stdout.trim();
         if (dead === '1') return {};
         tmux.setMeta(session, { recovery: 'confirmed', recoveryDetail: '' });
-        tmux.run(['set-option', '-w', '-t', `=${session}:`, 'remain-on-exit', 'off']);
+        tmux.keepFailedPane(session);
       }
       tmux.setMeta(session, {
         ...meta, producerPane: pane,

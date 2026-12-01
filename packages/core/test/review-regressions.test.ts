@@ -30,7 +30,7 @@ writeFileSync(${JSON.stringify(ack)},String(result.status));setInterval(()=>{},1
   assert.equal(ctx.store.newest()?.sessions[0].conversation, 'first-exact-id');
 });
 
-test('CR2 last normal exit stays ended, abrupt server loss remains recoverable', async (t) => {
+test('CR2 a closure still settling holds recovery, abrupt server loss remains recoverable', async (t) => {
   const sb = sandbox(t);
   const ctx = sb.ctx();
   create(ctx, { agent: 'shell', cwd: sb.root, name: 'last' });

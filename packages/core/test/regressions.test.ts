@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLI, killServer, sandbox, waitFor } from './helpers.js';
 import type { SessionRow } from '../src/registry/sessions.js';
@@ -129,6 +129,60 @@ test('R-reboot a session started after a reboot does not erase the sessions wait
   assert.equal(sb.cli('ls', '--json').status, 0);
   const names = (JSON.parse(sb.cli('ls', '--json').stdout) as { name: string; live: boolean }[]).filter((r) => r.live).map((r) => r.name).sort();
   assert.deepEqual(names, ['a', 'b', 'c']);
+});
+
+test('R-shutdown agents killed moments before the server ends stay recoverable', async (t) => {
+  const sb = sandbox(t);
+  sb.env.BERTH_CLOSURE_GRACE_SECONDS = '30'; // the shutdown ends everything long before a closure settles
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('a'));
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('b'));
+  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
+  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('snapshot');
+  const closed = join(sb.ctx().config.stateDir, 'closed');
+  // The shutdown reaches the agent first and it exits cleanly: its session closes while the server still runs.
+  sb.tmux('kill-session', '-t', '=a:');
+  await waitFor(() => existsSync(closed) && readdirSync(closed).length > 0, 'closure marker');
+  sb.cli('snapshot'); // the session-closed hook may still get its snapshot in
+  killServer(sb);
+  const before = new Date(Date.now() - 3_600_000); // the machine comes back later
+  for (const file of readdirSync(closed)) utimesSync(join(closed, file), before, before);
+  assert.deepEqual(rows(sb).map((row) => row.name).sort(), ['a', 'b']);
+  const out = sb.cli('ensure').stdout;
+  assert.match(out, /a\t/);
+  assert.match(out, /b\t/);
+});
+
+test('R-shutdown a killed server closes its sessions together and none of them ends', async (t) => {
+  const sb = sandbox(t);
+  sb.env.BERTH_CLOSURE_GRACE_SECONDS = '30';
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('a'));
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('b'));
+  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
+  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('snapshot');
+  const closed = join(sb.ctx().config.stateDir, 'closed');
+  sb.tmux('kill-server'); // orderly: every session-closed hook fires
+  const markers = () => (existsSync(closed) ? readdirSync(closed) : []).join();
+  let seen = 'pending';
+  await waitFor(() => { const now = markers(); const stable = now === seen; seen = now; return stable && !sb.ctx().tmux.serverRunning(); }, 'closure hooks to finish');
+  const before = new Date(Date.now() - 3_600_000);
+  for (const file of existsSync(closed) ? readdirSync(closed) : []) utimesSync(join(closed, file), before, before);
+  const out = sb.cli('ensure').stdout;
+  assert.match(out, /a\t/);
+  assert.match(out, /b\t/);
+});
+
+test('R-exit an agent that fails keeps its session for retry; a clean exit ends it', async (t) => {
+  const sb = sandbox(t, { qoder: { launch: 'sh -c "exit 3"' }, kimi: { launch: 'true' } });
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('keep'));
+  sb.cli('new', 'qoder', '--cwd', sb.makeDir('failed'));
+  sb.cli('new', 'kimi', '--cwd', sb.makeDir('clean'));
+  await waitFor(() => !rows(sb).some((row) => row.name === 'clean'), 'clean exit ends the session');
+  const failed = rows(sb).find((row) => row.name === 'failed');
+  assert.equal(failed?.live, true, 'the failed pane keeps its session');
+  assert.equal(failed?.recovery, 'failed');
+  assert.match(failed?.recoveryDetail ?? '', /status 3/);
 });
 
 test('R-reboot a session lost to a restart can be forgotten; one ended in the same server is dropped', async (t) => {

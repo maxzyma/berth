@@ -4,7 +4,9 @@ export type RecoveryState = 'requested' | 'confirmed' | 'unconfirmed' | 'failed'
 export interface RecoveryStatus { recovery?: RecoveryState; recoveryAt?: string; recoveryDetail?: string }
 
 /** A running pane proves process existence, not successful conversation resume. */
-export function recoveryStatus(tmux: Tmux, name: string, meta: SessionMeta): RecoveryStatus {
+export function recoveryStatus(tmux: Tmux, name: string, meta: SessionMeta, exited?: string): RecoveryStatus {
+  // A kept pane whose agent failed needs the same inspection and retry as a failed recovery.
+  if (exited && meta.recovery !== 'failed') return { recovery: 'failed', recoveryAt: meta.recoveryAt, recoveryDetail: `Agent process exited (${exited}). Inspect terminal output before retrying.` };
   if (!meta.recovery) return {};
   const base = { recovery: meta.recovery as RecoveryState, recoveryAt: meta.recoveryAt, recoveryDetail: meta.recoveryDetail };
   if (meta.recovery === 'failed' || meta.recovery === 'confirmed') return base;

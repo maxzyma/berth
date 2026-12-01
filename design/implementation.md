@@ -315,7 +315,11 @@ renamed titles, missing stores and two conversations in the same directory.
   its UUID record. Legacy live directory locks are respected during migration;
   simultaneous old/new writers are not supported during an upgrade.
 - Runtime session-closed hooks write closure markers keyed by server lifetime
-  and tmux session ID. Snapshot filtering uses those markers, not empty inventory.
+  and tmux session ID, then a `.settled` companion after the settle wait (spec
+  §5.3), from a detached step that a shutdown ends with everything else. Snapshot
+  filtering uses settled markers, not empty inventory; an unsettled marker counts
+  only while its server lives or the wait is still running.
+  `BERTH_CLOSURE_GRACE_SECONDS` replaces the 60-second wait in tests.
 - Socket identity retains conventional system-directory keys and hashes canonical
   custom endpoints. Custom basename-only legacy state requires explicit restore.
 

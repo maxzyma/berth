@@ -29,7 +29,7 @@ test('Resume request is confirmed only by the expected conversation; wrong IDs p
   assert.equal(ctx.store.newest()?.sessions[0].recovery, 'failed');
   acknowledge(sb, 'expected');
   assert.equal(list(ctx)[0].recovery, 'confirmed');
-  assert.equal(sb.tmux('show-options', '-w', '-v', '-t', '=saved:', 'remain-on-exit').trim(), 'off', 'normal exit behavior restored after confirmation');
+  assert.equal(sb.tmux('show-options', '-w', '-v', '-t', '=saved:', 'remain-on-exit').trim(), 'failed', 'after confirmation only a failed exit keeps the pane');
   acknowledge(sb, 'forked-after-confirmation');
   assert.equal(list(ctx)[0].conversation, 'expected', 'unverified ID replacement is rejected');
   assert.ok(list(ctx)[0].bindingIssue);

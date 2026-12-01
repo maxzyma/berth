@@ -74,6 +74,8 @@ export function sandbox(t: TestContext, overrides: Record<string, { launch?: str
     // Not the developer's zsh: macOS's /etc/zshrc saves history into HOME on
     // exit, racing the sandbox's removal.
     SHELL: '/bin/sh',
+    // Closures settle at once unless a test is about the wait (spec §5.3).
+    BERTH_CLOSURE_GRACE_SECONDS: '0',
   };
   for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'QODER_CONFIG_DIR', 'COPILOT_HOME', 'KIMI_CODE_HOME',
     'BERTH_CONFIG', 'BERTH_STATE_DIR', 'BERTH_TMUX_SOCKET_PATH', 'BERTH_TMUX', 'BERTH_AUTO_ADOPT']) delete env[key];

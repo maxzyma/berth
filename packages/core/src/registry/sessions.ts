@@ -85,7 +85,7 @@ export function list(ctx: Context): SessionRow[] {
   const rows: SessionRow[] = live.map((s) => ({
     name: s.name,
     profile: readProfile(s.meta.agent ?? '', s.meta.profile),
-    ...recoveryStatus(ctx.tmux, s.name, s.meta),
+    ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited),
     managed: Boolean(s.meta.agent),
     agent: s.meta.agent ?? '',
     cwd: s.meta.cwd ?? s.path,
@@ -212,6 +212,7 @@ function createLocked(ctx: Context, options: NewOptions): string {
       ownerWorkspace: options.ownerWorkspace,
     });
     ctx.tmux.setTitle(name);
+    if (options.agent !== 'shell') ctx.tmux.keepFailedPane(name);
     startStagedPane(ctx, name, command);
     snapshotCreated(ctx, name);
     return name;
