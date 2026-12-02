@@ -816,9 +816,11 @@ manual cases are recorded as checked, and the de-identification check passes.
 - **I3** `iterm2 reattach <name>` rebuilds a missing session from the newest
   snapshot (resume template, conversation id) and prints the configured
   attach command; for a live session it only prints the command.
-- **I4** For iTerm2 clients the presenter writes `OSC 21337` status for working,
-  waiting and done and clears it otherwise; no badge, tab colour, OSC 9 or
-  OSC 9;4.
+- **I4** For iTerm2 clients the presenter writes `OSC 21337` with the status
+  word `working`, `waiting`, `done` or `error`, the note or the exit in
+  `detail`, and clears it otherwise; no badge, tab colour, OSC 9 or OSC 9;4.
+  Detaching, or switching to a session that is not an agent session, clears
+  the status of a pane Berth wrote to and of no other pane.
 - **I5** (manual) Quit iTerm2 with several windows, tabs and splits showing
   sessions; reopen: the same layout returns and every pane is back in its
   session. Repeat after a crash (kill iTerm2) and after a reboot, where each

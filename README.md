@@ -104,6 +104,12 @@ iTerm2 automatic reattachment requires shell integration and an empty ready
 prompt. Busy programs are left running. From a ready shell,
 `berth iterm2 reattach <session>` prints the attachment command for manual use.
 
+Berth reports agent state as iTerm2 [session status](https://iterm2.com/documentation-session-status.html),
+so the Session Status tool and the Cockpit (Window > Cockpit) list every pane's
+agent, those waiting for you first. The spinner iTerm2 draws on a background
+tab is its own activity indicator, which tmux's status line redraws set off;
+turn it off under Settings > Appearance > Tabs > Show activity indicator.
+
 ## Pieces
 
 | Piece | What it does | Language |
@@ -190,7 +196,7 @@ against the product principles and records what was trimmed.
 ## Releasing
 
 See the [release notes](packages/vscode/CHANGELOG.md) and
-[current release record](design/release-0.4.14.md) for scope and outstanding gates.
+[current release record](design/release-0.4.15.md) for scope and outstanding gates.
 
 Use local candidate packages during review; publish a version after its scoped
 checks and release notes are complete. Retain normal published versions for

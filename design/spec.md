@@ -635,7 +635,7 @@ The VS Code extension is published to the Marketplace, not npm.
 | `berth restore [--origin <o>] [--session <s>] [<snapshot>]` | Explicit restore from a chosen snapshot, same rules as `ensure`. |
 | `berth show <session> [<snapshot>]` | Print saved scrollback. |
 | `berth doctor [--json]` | Report unbound sessions, missing working directories, unknown agents and agents in use without hooks. |
-| `berth present <session>` | Show the session's state again on the terminals attached to it. |
+| `berth present <session>` | Show an agent session's state again on the terminals attached to it. |
 | `berth hooks install\|uninstall <agent>` | Agent hooks (§4.2). |
 | `berth hooks upgrade codex` | Add missing events to a recognized legacy Berth installation; preserve existing definitions and native trust settings. |
 | `berth tmux install\|uninstall` | Managed block in the user's tmux config: snapshot, bell and attach hooks. |
@@ -963,7 +963,8 @@ panes remain untouched and receive a deferred-reattachment message in the script
     become empty output.
 - Triggers: `berth snapshot`; tmux hooks on session created / renamed / closed
   (installed by `berth tmux install`, which also hooks `alert-bell`, §4.2,
-  and `client-attached` / `client-session-changed`, §7.3).
+  `client-attached` / `client-session-changed`, §7.3, and `client-detached` /
+  `pane-died`, §7.4).
 - Creating or renaming a session takes a change snapshot inside its
   transaction: it records every managed session as a full snapshot does, but
   runs no discovery and keeps the scrollback the newest snapshot saved for each
@@ -1656,7 +1657,7 @@ Berth only fills the gaps between capabilities that already exist.
 | Remembering which session each pane showed | Berth: a user variable on the pane (§7.3) |
 | Putting each restored pane back in its session | Berth's AutoLaunch script (§7.3) |
 | Starting sessions | the user's launcher, unchanged |
-| Agent state on the tab | iTerm2's tab status indicator, written by Berth (§7.4) |
+| Agent state on the tab, in the Session Status tool and in the Cockpit | iTerm2's session status, written by Berth (§7.4) |
 
 iTerm2's own agent hooks (`it2 handle-agent-hook`) do not report from panes of
 plain tmux sessions — iTerm2 cannot tell which tab shows such a pane — so for
@@ -1703,25 +1704,59 @@ these sessions Berth writes the state itself.
 
 ### 7.4 Agent state on the tab
 
-For iTerm2 clients the state presenter (§5, §6) writes iTerm2's tab status
-sequence `OSC 21337 ; indicator=<colour> ; status=<text> ; status-color=<colour>`:
-a dot and a subtitle for working, waiting (with the latest note) and done,
-cleared when there is no state. It writes no badge, tab colour or
-notification, and no OSC 9;4, which older iTerm2 versions show as notification
-text. The tab status is then the one place an iTerm2 tab shows state: the tmux
-title Berth sets (§6) is expanded per client and carries the session name
-alone for iTerm2 clients.
+iTerm2 keeps a status for each of its panes
+([Session Status](https://iterm2.com/documentation-session-status.html)): a
+status word, a dot colour, a text colour and a detail text. The tab, the
+Session Status tool, the Cockpit and iTerm2's status notifications all read
+that record, and they rank panes by the status word. Berth reports agent state
+by writing that record, `OSC 21337 ; indicator=<colour> ; status=<word> ;
+status-color=<colour> ; detail=<text>`, to each iTerm2 client of the session,
+and adds no display of its own: no badge, tab colour or notification, and no
+OSC 9;4, which older iTerm2 versions show as notification text.
 
-A tab status has room for one writer. iTerm2 ships its own Claude Code
+| Session | `status` | `detail` |
+|---|---|---|
+| working | `working` | empty |
+| waiting | `waiting` | the latest note |
+| done | `done` | empty |
+| its agent failed and tmux kept the pane (§5.4) | `error` | how the process ended |
+| no state | cleared | cleared |
+
+The status is one of these words alone, so iTerm2's default ranking
+(waiting, done, error, working) places the pane; free text belongs in the
+detail. A session with no state reports nothing rather than idle: Berth does
+not know that an agent whose hooks are silent is idle.
+
+A pane's record says what the session it shows is doing, or is empty:
+
+- Berth writes the record when a client attaches or switches to an agent
+  session (§7.3), when the session's state changes, and when its agent's pane
+  dies (tmux's `pane-died` hook).
+- Berth clears the record it wrote when the client detaches (tmux's
+  `client-detached` hook) or switches to a session that is not an agent
+  session. tmux does not name a detached client's terminal, so Berth remembers
+  on the tmux server which ttys it wrote an iTerm2 status to, and clears only
+  those. A pane no longer attached anywhere when the hook runs is cleared; one
+  already attached again is left to that attachment.
+
+The record is the one place an iTerm2 tab shows state: the tmux title Berth
+sets (§6) is expanded per client and carries the session name alone for iTerm2
+clients, and presenting state to an iTerm2 client sets that title again, so a
+session titled by an earlier Berth follows.
+
+A pane's status has room for one writer. iTerm2 ships its own Claude Code
 integration, `cc-status`, installed as Claude Code hooks; it writes the same
 sequence on other events and in other colours, so a tab shows whichever wrote
 last. `berth doctor` reports those hooks in a profile Berth observes
 (`tab-status`); Berth does not remove them, since they are the user's
 configuration (§9).
 
+iTerm2 saves the record with its window arrangement. A pane whose tmux server
+ended without a detach keeps its last status until it is attached again.
+
 ### 7.5 Requirements and coexistence
 
-- iTerm2 3.7 or later (tab status sequence), Python API enabled, and window
+- iTerm2 3.7 or later (session status sequence), Python API enabled, and window
   restoration on in iTerm2 and macOS.
 - iTerm2 starts AutoLaunch scripts with a minimal `PATH`; the installer records
   absolute paths to `node`, `berth` and `tmux`. Installed from VS Code, the

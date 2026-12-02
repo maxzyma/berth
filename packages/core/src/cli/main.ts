@@ -17,7 +17,7 @@ import { ensure, restoreFrom, retryRecovery, setRecoveryProfile, setRecoveryOpti
 import { presentState } from '../present/state.js';
 import { installTmux, uninstallTmux } from '../tmux/install.js';
 import { installIterm2, reattach, uninstallIterm2 } from '../iterm2/install.js';
-import { clientAttached, clientAttachedWhenReady } from '../present/attach.js';
+import { clientAttached, clientAttachedWhenReady, clientDetached } from '../present/attach.js';
 import { toolsFor } from '../tools.js';
 
 const USAGE = `usage: berth <command> [options]
@@ -189,7 +189,8 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       const name = need(rest[0], 'session');
       requireLive(ctx, name);
       const meta = ctx.tmux.listSessions().find((s) => s.name === name)?.meta ?? {};
-      out(String(presentState(ctx.tmux, name, meta.state ?? '', { note: meta.note })));
+      // Also run by the pane-died hook, for every session of the server: only agent sessions are Berth's to present.
+      out(String(meta.agent ? presentState(ctx.tmux, name, meta.state ?? '', { note: meta.note }) : 0));
       return ExitCode.ok;
     }
     case 'tmux': {
@@ -206,6 +207,11 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
         out(reattach(ctx, toolsFor(ctx, cliPath()), need(positionals[0], 'session'), values['existing-tty'] ?? []));
       }
       else throw new BerthError(`iterm2: expected install, uninstall or reattach\n${USAGE}`, ExitCode.usage);
+      return ExitCode.ok;
+    }
+    case 'detached': {
+      const { values } = parse(rest, { client: { type: 'string' } });
+      clientDetached(ctx, values.client ?? '');
       return ExitCode.ok;
     }
     case 'attached': {

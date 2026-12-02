@@ -81,7 +81,7 @@ export class Tmux {
             } else meta[key] = value;
           }
         });
-        const exited = dead === '1' ? (signal ? `signal ${signal}` : `status ${status || 'unknown'}`) : undefined;
+        const exited = exitOf(dead, status, signal);
         return { name, attachedClients: Number(attached) || 0, path, meta, serverStart, sessionId, ...(exited ? { exited } : {}) };
       });
   }
@@ -98,6 +98,13 @@ export class Tmux {
     const result = this.run(['display-message', '-p', '-t', `=${name}:`, formatFields(['pane_current_path'])], true);
     const path = result.ok ? readFields(result.stdout, 1)[0]?.[0] : undefined;
     return result.ok && path ? path : undefined;
+  }
+
+  /** How the session's active pane ended, when tmux kept it. */
+  paneExit(name: string): string | undefined {
+    const result = this.run(['display-message', '-p', '-t', `=${name}:`, formatFields(['pane_dead', 'pane_dead_status', 'pane_dead_signal'])], true);
+    const [dead, status, signal] = result.ok ? readFields(result.stdout, 3)[0] ?? [] : [];
+    return exitOf(dead, status, signal);
   }
 
   /** Keep an agent's pane when its process fails, so the exit can be inspected and retried; a clean exit still closes it. */
@@ -186,6 +193,10 @@ export class Tmux {
     }
     this.run(['kill-server'], true);
   }
+}
+
+function exitOf(dead?: string, status?: string, signal?: string): string | undefined {
+  return dead === '1' ? (signal ? `signal ${signal}` : `status ${status || 'unknown'}`) : undefined;
 }
 
 /** The latest time in serialized activity timing, ISO; undefined when there is none. */

@@ -36,10 +36,15 @@ function hookArgs(cliPath: string, runtime: HookRuntime): string[][] {
   // Marks iTerm2 panes with their session and shows state on the new client (spec §7.3).
   // Global current-client formats can point elsewhere; client hooks supply hook_client.
   const attached = `${berth} attached --client=#{q:hook_client} ${quiet}`;
+  // A pane that stops showing a session, or whose agent failed, must not keep the old state (spec §7.4).
+  const detached = `${berth} detached --client=#{q:hook_client} ${quiet}`;
+  const present = `${berth} present #{q:session_name} ${quiet}`;
   return [
     ...EVENTS.map((event) => ['set-hook', '-g', `${event}[${INDEX}]`, `run-shell -b ${JSON.stringify(snapshot)}`]),
     ['set-hook', '-g', `alert-bell[${INDEX}]`, `run-shell -b ${JSON.stringify(bell)}`],
     ...ATTACH_EVENTS.map((event) => ['set-hook', '-g', `${event}[${INDEX}]`, `run-shell -b ${JSON.stringify(attached)}`]),
+    ['set-hook', '-g', `client-detached[${INDEX}]`, `run-shell -b ${JSON.stringify(detached)}`],
+    ['set-hook', '-g', `pane-died[${INDEX}]`, `run-shell -b ${JSON.stringify(present)}`],
   ];
 }
 
@@ -117,6 +122,6 @@ export function uninstallTmux(tmux: Tmux, env = process.env): string {
     const rest = replaceBlock(current, '');
     if (rest !== current) writeConfigFile(file, rest);
   }
-  applyHooks(tmux, [...EVENTS, 'alert-bell', ...ATTACH_EVENTS].map((event) => ['set-hook', '-gu', `${event}[${INDEX}]`]), file);
+  applyHooks(tmux, [...EVENTS, 'alert-bell', ...ATTACH_EVENTS, 'client-detached', 'pane-died'].map((event) => ['set-hook', '-gu', `${event}[${INDEX}]`]), file);
   return file;
 }

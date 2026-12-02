@@ -1,4 +1,4 @@
-import { clientAttached, clientAttachedWhenReady } from '../src/present/attach.js';
+import { clientAttached, clientAttachedWhenReady, clientDetached } from '../src/present/attach.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -60,13 +60,34 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
   attach('m', itermTty, 'iTerm2 3.7.0');
   const written = readFileSync(itermTty, 'utf8');
   assert.ok(written.includes(`1337;SetUserVar=berthSession=${Buffer.from('m').toString('base64')}`), 'pane marked');
-  assert.ok(written.includes('21337;indicator=#ebaa28;status=approve rm'), 'iTerm2 tab status');
+  assert.ok(written.includes('21337;indicator=#ebaa28;status=waiting;status-color=#ebaa28;detail=approve rm'), 'iTerm2 session status');
   assert.equal(sb.tmux('display-message', '-p', '-t', '=m:', '#{@berth_origin}').trim(), 'iterm2', 'origin follows the attach');
 
   sb.tmux('new-session', '-d', '-s', 'plain', 'sleep 3600');
   const plainTty = tty('plain-tty');
   attach('plain', plainTty, 'iTerm2 3.7.0');
   assert.equal(readFileSync(plainTty, 'utf8'), '', 'unmanaged sessions are not marked');
+
+  // A pane's status follows what it shows (spec §7.4): only panes Berth wrote to are cleared.
+  const CLEAR = '\x1b]21337;indicator=;status=;status-color=;detail=\x07';
+  attach('plain', itermTty, 'iTerm2 3.7.0');
+  assert.ok(readFileSync(itermTty, 'utf8').endsWith(CLEAR), 'switching to a session without an agent clears the status');
+  const second = tty('iterm-tty-2');
+  attach('m', second, 'iTerm2 3.7.0');
+  const before = readFileSync(vscodeTty, 'utf8');
+  for (const gone of [second, second, vscodeTty, plainTty]) clientDetached(sb.ctx(), gone);
+  assert.equal(readFileSync(second, 'utf8').split(CLEAR).length, 2, 'a detached pane is cleared once');
+  assert.equal(readFileSync(vscodeTty, 'utf8'), before, 'other terminals are left alone');
+  assert.equal(readFileSync(plainTty, 'utf8'), '');
+
+  // An agent that failed and kept its pane is an error whatever state was last reported.
+  sb.tmux('set-option', '-w', '-t', '=m:', 'remain-on-exit', 'on');
+  sb.tmux('respawn-pane', '-k', '-t', '=m:', 'exit 3');
+  await waitFor(() => sb.ctx().tmux.paneExit('m'), 'kept failed pane');
+  const failed = tty('iterm-tty-3');
+  presentState(sb.ctx().tmux, 'm', 'working', { clients: [{ tty: failed, termtype: 'iTerm2 3.7.0' }, { tty: vscodeTty, termtype: 'xterm.js(6.1.0)' }] });
+  assert.ok(readFileSync(failed, 'utf8').includes('21337;indicator=#e05252;status=error;status-color=#e05252;detail=status 3'));
+  assert.ok(readFileSync(vscodeTty, 'utf8').endsWith('\x1b]9;4;3;0\x07\x1b]2;● m\x07'), 'other terminals keep the reported state');
 });
 
 test('I3 reattach rebuilds a missing session and prints the attach command', async (t) => {
@@ -109,6 +130,8 @@ test('tmux install adds one managed block and snapshot hooks; uninstall removes 
   assert.match(hooks, /session-created\[97\] run-shell -b/);
   assert.match(sb.tmux('show-hooks', '-g', 'client-attached'), /\[97\].*attached --client=/);
   assert.match(sb.tmux('show-hooks', '-g', 'client-session-changed'), /\[97\].*attached --client=/);
+  assert.match(sb.tmux('show-hooks', '-g', 'client-detached'), /\[97\].*detached --client=/);
+  assert.match(sb.tmux('show-hooks', '-g', 'pane-died'), /\[97\].* present /);
 
   // A rename triggers a snapshot through the installed hook.
   sb.cli('new', 'claude', '--cwd', sb.makeDir('hooked'));
@@ -128,9 +151,9 @@ test('I4 state sequences: OSC 9;4 and title for most terminals, OSC 21337 status
   assert.ok(plain.includes('\x1b]2;● web\x07'));
   assert.ok(!plain.includes('21337'));
   const waiting = sequencesFor('waiting', 'web', true, 'needs; approval');
-  assert.equal(waiting, '\x1b]21337;indicator=#ebaa28;status=needs  approval;status-color=#ebaa28\x07');
-  assert.equal(sequencesFor('done', 'web', true), '\x1b]21337;indicator=#50b464;status=done;status-color=#50b464\x07');
-  assert.equal(sequencesFor('', 'web', true), '\x1b]21337;indicator=;status=\x07');
+  assert.equal(waiting, '\x1b]21337;indicator=#ebaa28;status=waiting;status-color=#ebaa28;detail=needs  approval\x07');
+  assert.equal(sequencesFor('done', 'web', true, 'stale note'), '\x1b]21337;indicator=#50b464;status=done;status-color=#50b464;detail=\x07');
+  assert.equal(sequencesFor('', 'web', true), '\x1b]21337;indicator=;status=;status-color=;detail=\x07');
   for (const seq of [waiting, sequencesFor('working', 'web', true)]) {
     assert.ok(!/1337;SetBadgeFormat|6;1;bg|\]9;4;|\]9;[^4]/.test(seq), 'no badge, colour, progress or notification for iTerm2');
   }

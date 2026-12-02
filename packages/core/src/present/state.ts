@@ -10,7 +10,8 @@ import type { Tmux } from '../tmux/client.js';
  * Sequences are written straight to each client's tty, past tmux, so the
  * outer terminal sees them. Which ones depends on the terminal, read from
  * tmux's client_termtype:
- * - iTerm2: its tab status sequence (OSC 21337) — a dot and a subtitle;
+ * - iTerm2: its session status record (OSC 21337) — a status word iTerm2
+ *   ranks panes by, a dot, and a detail text;
  * - others (VS Code's xterm.js among them): OSC 9;4 progress and an OSC 2
  *   title. VS Code shows state through the title (`${sequence}`); terminals
  *   that draw OSC 9;4 natively also show the progress.
@@ -18,8 +19,8 @@ import type { Tmux } from '../tmux/client.js';
 
 const GLYPH: Record<string, string> = { working: '●', waiting: '◐', done: '✓' };
 const PROGRESS: Record<string, string> = { working: '3', waiting: '4', done: '0' };
-const ITERM_COLOUR: Record<string, string> = { working: '#4f8fe6', waiting: '#ebaa28', done: '#50b464' };
-const ITERM_TEXT: Record<string, string> = { working: 'working', waiting: 'waiting for you', done: 'done' };
+// The status is the state word alone: iTerm2 ranks panes by it (spec §7.4).
+const ITERM_COLOUR: Record<string, string> = { working: '#4f8fe6', waiting: '#ebaa28', done: '#50b464', error: '#e05252' };
 
 const OSC = '\x1b]';
 const ST = '\x07';
@@ -28,7 +29,7 @@ export function isIterm2(termtype: string): boolean {
   return /^iTerm2\b/i.test(termtype);
 }
 
-/** iTerm2's tab status may not contain the sequence separators. */
+/** iTerm2's status fields may not contain the sequence separators. */
 function statusText(text: string): string {
   return text.replace(/[;\x07\x1b]/g, ' ').trim().slice(0, 80);
 }
@@ -36,9 +37,9 @@ function statusText(text: string): string {
 export function sequencesFor(state: string, session: string, iterm2: boolean, note = ''): string {
   if (iterm2) {
     const colour = ITERM_COLOUR[state];
-    if (!colour) return `${OSC}21337;indicator=;status=${ST}`;
-    const text = statusText(state === 'waiting' && note ? note : ITERM_TEXT[state]);
-    return `${OSC}21337;indicator=${colour};status=${text};status-color=${colour}${ST}`;
+    if (!colour) return `${OSC}21337;indicator=;status=;status-color=;detail=${ST}`;
+    const detail = state === 'waiting' || state === 'error' ? statusText(note) : '';
+    return `${OSC}21337;indicator=${colour};status=${state};status-color=${colour};detail=${detail}${ST}`;
   }
   const glyph = GLYPH[state];
   return `${OSC}9;4;${PROGRESS[state] ?? '0'};0${ST}${OSC}2;${glyph ? `${glyph} ` : ''}${session}${ST}`;
@@ -63,15 +64,21 @@ export interface PresentOptions {
 /** Write the state to each attached terminal; failures are ignored (best effort). */
 export function presentState(tmux: Tmux, session: string, state: string, options: PresentOptions = {}): number {
   const clients = options.clients ?? clientsOf(tmux, session);
+  const iterm2 = clients.some((client) => isIterm2(client.termtype));
+  // A kept failed pane is an error whatever state was last reported (spec §7.4).
+  const exited = iterm2 ? tmux.paneExit(session) : undefined;
   let written = 0;
   for (const client of clients) {
     try {
-      appendFileSync(client.tty, sequencesFor(state, session, isIterm2(client.termtype), options.note ?? ''));
+      const shown = exited && isIterm2(client.termtype) ? sequencesFor('error', session, true, exited) : sequencesFor(state, session, isIterm2(client.termtype), options.note ?? '');
+      appendFileSync(client.tty, shown);
       written++;
     } catch {
       // A client that went away or a tty we cannot write is not an error.
     }
   }
+  // A session titled by an earlier Berth still puts the state glyph in iTerm2's title.
+  if (iterm2) tmux.setTitle(session);
   return written;
 }
 
