@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.15
+
+### iTerm2
+
+- Agent state is reported as iTerm2 session status with the status words `working`, `waiting`, `done` and `error`, so iTerm2's Session Status tool, Cockpit and status notifications rank and list agent panes, those waiting for you first. The note of a waiting session moved from the tab subtitle to the status detail.
+- A pane that stops showing an agent session no longer keeps its last status: detaching, or switching to a session without an agent, clears it.
+- An agent that failed and kept its session shows `error` with how it ended.
+- A session started under an earlier version no longer repeats its state in the tab title.
+
 ## 0.4.14
 
 ### Recovery
