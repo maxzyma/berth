@@ -1,0 +1,54 @@
+{
+  "version": "0.4.15",
+  "tagCommit": "8a5c47b84cda4b437ad5a97ef0a22a2d6c7ab52f",
+  "workflow": "https://github.com/maxzyma/berth/actions/runs/47607532114",
+  "workflowAttempts": 1,
+  "supersededWorkflow": "https://github.com/maxzyma/berth/actions/runs/46921228955",
+  "npmRegistry": "https://registry.npmjs.org",
+  "npmTarball": "https://registry.npmjs.org/@berthdev/berth/-/berth-0.4.15.tgz",
+  "npmIntegrity": "sha512-WdvJ9c4+9H1RmWpQUvk7p/lrGrUpB5VQNLjvGq4QaI4cyTuNJE5KJEbJ9Q9upUW7TYhhxG7q573zrsrAx+xp3Q==",
+  "npmIntegrityMatchesRegistry": true,
+  "npmGithubPayloadMatch": true,
+  "marketplaceGithubPayloadMatch": true,
+  "artifacts": [
+    {
+      "name": "berthdev-berth-0.4.15.tgz",
+      "sha256": "ac899138bcab9bfe824b071ff839a0148c572819a2ffcf1255d0181bb68c0b3a"
+    },
+    {
+      "name": "berth-vscode-0.4.15.vsix",
+      "sha256": "a09104abbb4db96918151192d59a201d652daf2f2df0009fae50150d2a3d92bc"
+    },
+    {
+      "name": "npm-0.4.15.tgz",
+      "sha256": "ac899138bcab9bfe824b071ff839a0148c572819a2ffcf1255d0181bb68c0b3a"
+    },
+    {
+      "name": "marketplace-0.4.15.vsix",
+      "sha256": "a09104abbb4db96918151192d59a201d652daf2f2df0009fae50150d2a3d92bc"
+    }
+  ],
+  "verifiedAt": "2026-12-06T04:34:03.616Z",
+  "ci": {
+    "passed": 437,
+    "skipped": 11,
+    "failed": 0,
+    "platforms": [
+      "macos-15",
+      "macos-15-intel"
+    ]
+  },
+  "officialArtifactFilesScanned": 215,
+  "artifactCredentialFindings": 0,
+  "artifactPrivateIdentifierFindings": 0,
+  "localInstall": {
+    "version": "0.4.15",
+    "verifiedPayloadFiles": 33,
+    "mismatched": [],
+    "excludedComparison": "VS Code-added package.json __metadata",
+    "reloadAcceptance": "not performed"
+  },
+  "npmDistTags": {
+    "latest": "0.4.15"
+  }
+}

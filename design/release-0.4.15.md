@@ -79,6 +79,22 @@ macOS, 2026-12-05:
   were not re-run; the [0.4.6 results](manual-acceptance.md#results) remain the
   latest.
 
+## Publication
+
+A first run for tag `v0.4.15` was cancelled before anything was published, and
+the tag moved to the commit that carries the changes above. The
+[release workflow](https://github.com/maxzyma/berth/actions/runs/47607532114)
+then passed on its first attempt: on macOS 15 and macOS 15 Intel, 437 tests
+passed, 11 opt-in tests skipped, zero failures; the Linux and Windows jobs also
+passed. npm `latest`, [GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.4.15)
+and the VS Code Marketplace publish 0.4.15. `scripts/verify-release.mjs` found
+the npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 215 published files found nothing. The official VSIX is
+installed locally, with all 33 extension payload files matching the archive
+(ignoring VS Code's installation metadata). See the
+[publication receipt](assets/code-review/release-0.4.15.json).
+
 ## Accepted limits
 
 A pane whose tmux server ended without detaching its client keeps its last
