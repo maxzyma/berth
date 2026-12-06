@@ -7,10 +7,15 @@ import { horizontalPosition, verticalPosition, inBridge, inside, type Point } fr
 type Request = { anchor: HTMLElement; lines: HoverLine[]; settings?: ViewSettings; agent: string };
 const CLOSE_DELAY = 180;
 /** Keyboard focus keeps details open; focus left by a mouse click does not. */
-const keyboardFocused = (el: Element) => document.activeElement === el && el.matches(':focus-visible');
+/** Keys that move focus. `:focus-visible` is no evidence of a move: any key pressed after a click turns it on. */
+const NAVIGATION = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 export class HoverCard {
   delay = 500;
+  /** Focus last arrived without a click, and the pointer has not been used since (spec §6). */
+  private keyboard = false;
+  private clicked = false;
+  keyboardFocused(el: Element): boolean { return this.keyboard && document.activeElement === el; }
   private opening?: ReturnType<typeof setTimeout>;
   private closing?: ReturnType<typeof setTimeout>;
   private pending?: Request;
@@ -49,6 +54,9 @@ export class HoverCard {
     this.el.append(this.content, this.copyStatus, close);
     document.body.append(this.el);
     const options = { signal: this.events.signal };
+    document.addEventListener('keydown', (e) => { if (NAVIGATION.has(e.key)) this.clicked = false; }, { ...options, capture: true });
+    document.addEventListener('pointerdown', () => { this.clicked = true; this.keyboard = false; }, { ...options, capture: true });
+    document.addEventListener('focus', () => { this.keyboard = !this.clicked; }, { ...options, capture: true });
     document.addEventListener('pointermove', (e) => this.trackPointer(e), options);
     document.documentElement.addEventListener('pointerleave', () => { this.pointer = undefined; this.scheduleClose(); }, options);
     document.addEventListener('pointerdown', (e) => {
@@ -89,7 +97,7 @@ export class HoverCard {
 
   leave(anchor: HTMLElement): void {
     if (this.dismissed === anchor) this.dismissed = undefined;
-    if (this.pending?.anchor === anchor && !keyboardFocused(anchor)) this.cancelOpen();
+    if (this.pending?.anchor === anchor && !this.keyboardFocused(anchor)) this.cancelOpen();
     this.scheduleClose();
   }
 
@@ -189,12 +197,13 @@ export class HoverCard {
   private retained(): boolean {
     if (!this.active) return false;
     const focus = document.activeElement;
-    if (this.el.contains(focus) || keyboardFocused(this.active.anchor)) return true;
+    if (this.el.contains(focus) || this.keyboardFocused(this.active.anchor)) return true;
     return !!this.pointer && (inside(this.pointer, this.el.getBoundingClientRect())
       || inside(this.pointer, this.active.anchor.getBoundingClientRect()) || this.bridge(this.pointer));
   }
 
   private trackPointer(event: PointerEvent): void {
+    if (!this.pointer || Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) >= 2) this.keyboard = false;
     this.pointer = { x: event.clientX, y: event.clientY };
     if (this.dismissedPointer && Math.hypot(this.pointer.x - this.dismissedPointer.x, this.pointer.y - this.dismissedPointer.y) >= 2) this.dismissedPointer = undefined;
     if (event.buttons) return; // Keep selection drags alive, including outside the card.

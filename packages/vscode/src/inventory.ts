@@ -21,8 +21,8 @@ async function branch(cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   }
 }
 
-export async function sampleSessions(cli: string, env: NodeJS.ProcessEnv, runtime = process.execPath, knownOnly = false): Promise<SessionRow[]> {
-  const result = await run(runtime, [cli, 'ls', '--json', ...(knownOnly ? ['--known-only'] : [])], {
+export async function sampleSessions(cli: string, env: NodeJS.ProcessEnv, runtime = process.execPath, knownOnly = false, paced = false): Promise<SessionRow[]> {
+  const result = await run(runtime, [cli, 'ls', '--json', ...(knownOnly ? ['--known-only'] : paced ? ['--paced'] : [])], {
     env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024,
   });
   const data: unknown = JSON.parse(result.stdout);
@@ -32,8 +32,8 @@ export async function sampleSessions(cli: string, env: NodeJS.ProcessEnv, runtim
   return data as SessionRow[];
 }
 
-export async function sampleInventory(cli: string, env: NodeJS.ProcessEnv, runtime = process.execPath): Promise<{ rows: SessionRow[]; branches: ReadonlyMap<string, string> }> {
-  const rows = await sampleSessions(cli, env, runtime);
+export async function sampleInventory(cli: string, env: NodeJS.ProcessEnv, runtime = process.execPath, paced = false): Promise<{ rows: SessionRow[]; branches: ReadonlyMap<string, string> }> {
+  const rows = await sampleSessions(cli, env, runtime, false, paced);
   const folders = [...new Set(rows.filter((row) => row.managed).map((row) => row.cwd))];
   const entries: [string, string][] = [];
   // Bound child-process concurrency without blocking editor commands.

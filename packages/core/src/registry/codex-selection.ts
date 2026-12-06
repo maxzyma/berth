@@ -25,8 +25,10 @@ interface Observation {
 const acceptedIssue = (issue?: string) => !issue || [BINDING_UNVERIFIED, CODEX_SELECTION_UNKNOWN].includes(issue);
 
 function observe(ctx: Context): Observation[] {
+  const sessions = ctx.tmux.listSessions().filter(s => s.meta.agent === 'codex' && acceptedIssue(s.meta.bindingIssue));
+  if (!sessions.length) return []; // No Codex session: no process table to read.
   const procs = processes();
-  return ctx.tmux.listSessions().filter(s => s.meta.agent === 'codex' && acceptedIssue(s.meta.bindingIssue)).flatMap(session => {
+  return sessions.flatMap(session => {
     const owners = sessionProducers(ctx, session.name, procs);
     const producer = owners.length === 1 ? owners[0] : undefined;
     const lifetime = producer && processLifetime(producer.pid)?.key;

@@ -119,23 +119,41 @@ export function list(ctx: Context): SessionRow[] {
 }
 
 /** Reconcile discovery and externally renamed live sessions before presenting inventory. */
-export function inventory(ctx: Context): SessionRow[] {
-  const candidates = withLock(ctx.config.stateDir, () => prepareNativeState(ctx));
+export function inventory(ctx: Context, options: { paced?: boolean } = {}): SessionRow[] {
+  const due = !options.paced || discoveryDue(ctx);
+  if (due) ctx.tmux.run(['set-option', '-g', DISCOVERED_AT, String(Date.now())], true);
+  const candidates = withLock(ctx.config.stateDir, () => prepareNativeState(ctx, due));
   const observations = observeNativeState(ctx, candidates);
   withLock(ctx.config.stateDir, () => {
     applyNativeState(ctx, observations);
-    inventoryLocked(ctx);
+    inventoryLocked(ctx, due);
   });
   reconcileCodexSelection(ctx);
   return withCodexScreenActivity(ctx, list(ctx));
 }
 
-function inventoryLocked(ctx: Context): void {
-  const adopted = discover(ctx);
+/**
+ * A paced listing (a frontend's timer) runs discovery and the Claude activity
+ * query at most this often per tmux server, however many frontends poll it
+ * (spec §4.3). The time is kept on the server, so they share one pace.
+ */
+const DISCOVERY_INTERVAL_MS = 10_000;
+const DISCOVERED_AT = '@berth_discoveredAt';
+
+function discoveryDue(ctx: Context): boolean {
+  const at = Number(ctx.tmux.run(['show-options', '-gqv', DISCOVERED_AT], true).stdout.trim());
+  const age = Date.now() - at;
+  return !(age >= 0 && age < DISCOVERY_INTERVAL_MS);
+}
+
+function inventoryLocked(ctx: Context, discoverNow: boolean): void {
+  const adopted = discoverNow ? discover(ctx) : [];
   const live = ctx.tmux.listSessions();
   const server = live[0]?.serverStart;
-  const current = live.filter((session) => session.meta.agent).map((session) => session.name).sort();
-  const saved = (ctx.store.newest()?.sessions ?? []).filter((session) => session.serverStart === server).map((session) => session.name).sort();
+  const records = ctx.store.newest()?.sessions ?? [];
+  // A snapshot leaves out a live session whose name a stopped one reserves; asking for one would never settle (spec §5.3).
+  const current = live.filter((session) => session.meta.agent && !nameCollision(ctx, session, records)).map((session) => session.name).sort();
+  const saved = records.filter((session) => session.serverStart === server).map((session) => session.name).sort();
   if (adopted.length || (server && current.some((name) => !saved.includes(name)))) takeSnapshot(ctx);
 }
 
@@ -395,7 +413,9 @@ function stampLocked(ctx: Context, name: string, values: Record<string, string>)
     presentState(ctx.tmux, name, meta.state, { note });
   }
   // What a restore needs changed: record it now, not at the next session event.
-  if (['agent', 'cwd', 'argv', 'conversation', 'origin', 'ownerWorkspace'].some((k) => k in meta)) snapshotQuietly(ctx);
+  // Re-stamping what the session already has (every click in a frontend does) changes nothing to record (spec §5.3).
+  const changed = (k: keyof SessionMeta) => k in meta && (meta[k] ?? '') !== (prior?.[k] ?? ''); // tmux reads an empty value back as unset
+  if ((['agent', 'cwd', 'argv', 'argvVerified', 'conversation', 'profile', 'origin', 'ownerWorkspace'] as const).some(changed)) snapshotQuietly(ctx);
 }
 
 /** Note that marks a waiting state raised by a terminal bell rather than a hook. */

@@ -78,7 +78,7 @@ export interface GroupView {
   rows: RowView[];
 }
 
-export const PLACE_CODICON: Record<Place, string> = { workspace: 'root-folder', inside: 'file-directory', outside: 'folder-library' };
+export const PLACE_CODICON: Record<Place, string> = { workspace: 'home', inside: 'file-directory', outside: 'folder-library' };
 
 export const PLACE_TEXT: Record<Place, string> = {
   workspace: "This window's workspace folder",
@@ -390,24 +390,29 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
     groups.set(row.cwd, list);
   }
   const folders = input.workspaceFolders ?? [];
+  // With no workspace folder there is no place to tell: every group shows as a plain folder (spec §6).
+  const place = (cwd: string): Place => folders.length ? placeOf(cwd, folders) : 'inside';
   const ordered = [...groups.entries()]
     .map(([cwd, list]) => ({
       cwd,
       label: folderLabel(cwd),
-      place: placeOf(cwd, folders),
+      place: place(cwd),
       branch: input.branch(cwd),
       hover: [
         { icon: '', text: folderLabel(cwd), copyValue: folderLabel(cwd), copyLabel: 'folder name', kind: 'title' as const },
         { icon: 'folder', text: shortPath(cwd, folders, input.home), full: cwd, copyValue: cwd, copyLabel: 'folder path', kind: 'path' as const },
         ...(input.branch(cwd) ? [{ icon: 'git-branch', text: `Current worktree branch: ${input.branch(cwd)}`, copyValue: input.branch(cwd), copyLabel: 'branch' }] : []),
-        { icon: PLACE_CODICON[placeOf(cwd, folders)], text: PLACE_TEXT[placeOf(cwd, folders)] },
+        ...(folders.length ? [{ icon: PLACE_CODICON[place(cwd)], text: PLACE_TEXT[place(cwd)] }] : []),
       ],
       attention: (list.some((r) => r.attention === 'waiting') ? 'waiting' : list.some((r) => r.attention === 'unread') ? 'unread' : '') as Attention,
       rows: list,
     }))
     .sort(compareFolders);
+  const placed = applyGroupOrder(ordered, input.groupOrder ?? []);
+  const own = (group: { place: Place }) => group.place === 'workspace';
   return {
-    groups: applyGroupOrder(ordered, input.groupOrder ?? []),
+    // This window's folder leads whatever order is saved (spec §6).
+    groups: [...placed.filter(own), ...placed.filter((group) => !own(group))],
     unmanaged,
     waiting: rows.filter((r) => r.live && r.state === 'waiting').length,
   };

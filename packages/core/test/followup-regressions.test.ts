@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readdirSync, existsSync, readFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { create, adopt, rename, end, list } from '../src/registry/sessions.js';
+import { create, adopt, rename, end, list, inventory, stamp } from '../src/registry/sessions.js';
 import { ensure } from '../src/restore/ensure.js';
 import { takeSnapshot } from '../src/snapshot/take.js';
 import { withLock } from '../src/restore/lock.js';
@@ -44,6 +44,11 @@ test('CR10 stopped identity survives explicit and unmanaged name collisions, ren
   assert.throws(() => create(ctx, { agent: 'shell', cwd: sb.root, name: 'saved' }), /reserved/);
   ctx.tmux.newSession('saved', sb.root, 'sleep 3600');
   for (let i = 0; i < 2; i++) takeSnapshot(ctx);
+  ctx.tmux.setMeta('saved', { agent: 'shell', cwd: sb.root });
+  inventory(ctx);
+  const settled = ctx.store.newest()!.dir;
+  inventory(ctx);
+  assert.equal(ctx.store.newest()!.dir, settled, 'a reserved name must not ask for a snapshot on every listing');
   assert.match(list(ctx)[0].bindingIssue ?? '', /stopped conversation/);
   assert.equal(ctx.store.newest()?.sessions[0].conversation, 'exact-saved');
   assert.equal(ensure(ctx)[0].outcome, 'skipped-name-conflict');
@@ -205,4 +210,20 @@ test('session names keep CJK and spaces through rename, creation and snapshot', 
   killServer(sb);
   ensure(ctx);
   assert.ok(ctx.tmux.hasSession('后端-接口'), 'a CJK-named session is rebuilt after server loss');
+});
+
+test('re-stamping the values a session already has takes no snapshot (spec §5.3)', (t) => {
+  const sb = sandbox(t), ctx = sb.ctx();
+  create(ctx, { agent: 'shell', cwd: sb.root, name: 'seen' });
+  stamp(ctx, 'seen', { origin: 'vscode', ownerWorkspace: 'w' });
+  const newest = ctx.store.newest()!.dir;
+  stamp(ctx, 'seen', { origin: 'vscode', ownerWorkspace: 'w' });
+  assert.equal(ctx.store.newest()!.dir, newest);
+  stamp(ctx, 'seen', { ownerWorkspace: '' });
+  const emptied = ctx.store.newest()!.dir;
+  assert.notEqual(emptied, newest);
+  stamp(ctx, 'seen', { origin: 'vscode', ownerWorkspace: '' });
+  assert.equal(ctx.store.newest()!.dir, emptied, 'an empty value reads back as unset');
+  stamp(ctx, 'seen', { ownerWorkspace: 'other' });
+  assert.notEqual(ctx.store.newest()!.dir, emptied);
 });

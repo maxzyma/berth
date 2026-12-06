@@ -289,3 +289,19 @@ test('a row focused by a mouse click neither opens nor keeps its details', async
   await page.clock.runFor(1000);
   await expect(f.getByRole('dialog')).toBeHidden();
 });
+
+test('a key pressed after a mouse click does not keep the details open once the pointer leaves', async ({ page }) => {
+  const f = await load(page, 'theme=dark&width=300');
+  const row = f.locator('[id="s:03-session"]');
+  await row.click();
+  await page.keyboard.press('Shift'); // enough for :focus-visible; not a move of focus
+  const frame = await page.locator('iframe').boundingBox(), box = await row.boundingBox();
+  // Raw pointer moves: with the clock installed, hover()'s wait for a stable element may never finish.
+  await page.mouse.move(frame.x + frame.width + 80, box.y + 5);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  await page.clock.runFor(800);
+  await expect(f.getByRole('dialog')).toBeVisible();
+  await page.mouse.move(frame.x + frame.width + 80, box.y + 5, { steps: 4 });
+  await page.clock.runFor(3000);
+  await expect(f.getByRole('dialog')).toBeHidden();
+});

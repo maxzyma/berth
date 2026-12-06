@@ -490,6 +490,12 @@ body[data-guides='onHover'] .list:hover .card.level-2::before {
 
 .view-error { margin: 8px 12px; overflow-wrap: anywhere; }
 .view-error p { margin: 8px 0; }
+/* A failed refresh with a list to show: out of the list's way, and dismissible. */
+.view-notice { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--vscode-sideBar-background); border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, transparent)); }
+.view-notice .text { flex: 1; min-width: 0; color: var(--vscode-descriptionForeground); }
+.notice-close { flex: none; width: 22px; height: 22px; padding: 2px; border: 0; border-radius: 3px; color: inherit; background: none; cursor: pointer; }
+.notice-close:hover { background: var(--vscode-toolbar-hoverBackground); }
+.notice-close:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .view-action { font: inherit; padding: 4px 10px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 1px solid var(--vscode-button-border, transparent); cursor: pointer; }
 .view-action:hover { background: var(--vscode-button-hoverBackground); }
 .view-action:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }

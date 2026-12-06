@@ -27,12 +27,32 @@ the remaining cost is finding and returning to each agent's sessions.
 
 Berth targets people who already work across editor terminals and iTerm2 and
 want those hosts to remain their session entry points. Persistence alone is
-not a unique reason to choose it: tmux provides live process persistence, and
-[cmux supports local tmux and agent restore](https://github.com/manaflow-ai/cmux/blob/main/docs/local-tmux.md).
+not a unique reason to choose it: tmux provides live process persistence,
+[cmux supports local tmux and agent restore](https://github.com/manaflow-ai/cmux/blob/main/docs/local-tmux.md),
+and [Orca resumes recorded agent conversations by ID](https://orca.dev/docs/agents/session-history).
 Berth must earn its place through discovery, exact conversation binding and
 host-specific reopening within the user's existing tools.
 
 ## 2. Goals
+
+**Philosophy.** A tool should fit the way people already work instead of asking
+them to move into it. Berth does only the part nobody else does, and says only
+what it can verify. Four positions follow, and the goals and principles below
+apply them:
+
+1. The user's environment is the centre and Berth is a guest in it: their
+   editor, terminal, launch scripts and agents stay as they are (hosts below, §2.1).
+2. Berth does not touch what is not its own. How an agent starts and how it is
+   configured belong to the user; Berth observes, and writes only on an explicit
+   request (§2.1, §9).
+3. Unknown stays unknown. Berth would sooner not recover a session than put the
+   user into the wrong conversation (§4.2, §5.4).
+4. Berth is restrained and must earn its place: it does not rebuild what another
+   tool already does well, and is judged by how well a few things work (§2.2).
+
+Every feature proposal, review and implementation is checked against these
+positions. One that conflicts with a position does not proceed until the
+maintainer decides and this section is revised.
 
 Berth brings agent sessions into the hosts people already work in instead of
 replacing them. Each host gets a frontend named *Berth for <host>*; all of
@@ -476,6 +496,10 @@ Window membership is a separate check. Until terminal PIDs or process ancestry
 are available, a connected session's window may be unknown; it is never detached
 for that reason. Terminal PID collection is bounded so one unresolved terminal
 cannot block the inventory refresh. Terminal lifecycle changes request refresh.
+Choosing a session shows its terminal at once, from the terminals the last
+refresh identified, before anything is read again; ownership, hand-off and
+opening a new terminal are then decided on a fresh reading, which corrects the
+choice if the terminal has since moved to another session.
 On activation the view shows the known sessions as soon as the environment check
 passes, before startup restoration and the first discovery finish; those update
 it in place. A reload never leaves the list empty while discovery runs.
@@ -490,6 +514,9 @@ An operation that cannot take the state lock in time reports which process holds
 it. Editor-host operations wait at most 5 s, never the 30 s background default,
 so a busy state cannot freeze the editor; startup restore is background work and
 retries a busy state for about half a minute before reporting it.
+Nothing done under the state lock waits on a terminal. Berth writes state to a
+client's terminal without waiting for it to read: a terminal nobody reads, such
+as one an editor left behind on reload, loses the write and holds nothing up.
 Lock scans remove tickets whose recorded process identity is confirmed dead;
 unknown identity or access failure must not be treated as a dead owner. PID
 existence is a cheap preliminary check, never a replacement for birth identity.
@@ -590,9 +617,22 @@ not silently dropped. Records that replay no options need no migration prompt.
 Discovery runs whenever Berth looks at sessions — every full snapshot (so every
 hook-triggered snapshot), a client attaching to an unmanaged session (reattaching
 managed ones, as editor terminals do on reload, does not queue on the state lock), `berth ls`, `berth doctor`, and
-each VS Code refresh — and is switched off with `[sessions] auto_adopt =
+a VS Code refresh — and is switched off with `[sessions] auto_adopt =
 false` or `BERTH_AUTO_ADOPT=0`. Conversation ids come from agent hooks or
 the binding authority rules for any session (§4.2).
+
+A refresh costs what changed, not how often it runs or how many windows run
+it. Facts an event reports are read where the event left them: agent state from
+the agent's hooks, sessions and connections from tmux. Only an agent started by
+hand without hooks reports nothing, so only discovery, and the Claude activity
+query that covers a missed hook (§5.2), are polled. A frontend's timer lists
+sessions with `berth ls --paced`: the listing reads known sessions every time
+and runs those two at most once in 10 seconds per tmux server, the time being
+kept on the server so that every window shares one pace. A session event or a
+user action — a terminal opening or closing, a command, a click in the view —
+lists without pacing and discovers at once; a change of focus or of editor tabs
+starts no agent and lists at the pace. An agent started by hand without hooks
+is therefore listed within 10 seconds, and at once on the next action.
 
 ## 5. Berth core
 
@@ -772,6 +812,8 @@ PID, process lifetime and pane may clear working/waiting and its note. It never
 creates a binding or successful completion, and preserves done. Unsupported CLI
 versions, query errors, unknown records and conflicting identities leave state
 unchanged. Do not infer cancellation from elapsed time or a missing response.
+A paced listing runs this query with discovery, at most once in 10 seconds
+(§4.3).
 
 Codex activity may be supplemented by a read-only observation of the current
 producer pane's visible viewport. This is presentation evidence, not conversation
@@ -964,7 +1006,13 @@ panes remain untouched and receive a deferred-reattachment message in the script
 - Triggers: `berth snapshot`; tmux hooks on session created / renamed / closed
   (installed by `berth tmux install`, which also hooks `alert-bell`, §4.2,
   `client-attached` / `client-session-changed`, §7.3, and `client-detached` /
-  `pane-died`, §7.4).
+  `pane-died`, §7.4). Listing sessions takes a full snapshot only when it
+  adopted a session or the newest snapshot lacks a live agent session it would
+  record; a live session whose name a stopped conversation reserves (§4.2) is
+  not recorded, so it never asks for one. Listing twice with nothing changed
+  writes nothing the second time. Stamping takes a snapshot only when it
+  changed a value a restore needs; stamping the values a session already has
+  writes nothing.
 - Creating or renaming a session takes a change snapshot inside its
   transaction: it records every managed session as a full snapshot does, but
   runs no discovery and keeps the scrollback the newest snapshot saved for each
@@ -1023,7 +1071,9 @@ panes remain untouched and receive a deferred-reattachment message in the script
   and reissues the same bound ID under the restore lock. Preflight failure
   preserves the inspectable pane. Requested or confirmed attempts reject a
   concurrent retry; stopped records follow normal ensure rules.
-- A stopped record whose folder is missing offers Choose Recovery Folder. Selecting an existing folder
+- A stopped record whose folder is missing offers Choose Recovery Folder. Opening
+  it in a frontend does not attempt a restore: the frontend says the folder no
+  longer exists and offers Choose Recovery Folder and Forget Session. Selecting an existing folder
   updates only that record's cwd; its agent and exact conversation ID remain.
   Cancellation changes nothing. The host can then request recovery through the
   normal guarded open action. A running session cannot be relocated this way.
@@ -1229,13 +1279,18 @@ name/title/task text is suppressed. Cards use at most
     rename, fire on the next activation when they fell due while the editor was
     closed, and are dropped when the session is no longer listed.
   - **Groups.** A group header shows the folder's name with an icon for its
-    place: this window's workspace folder, inside it, or outside it (the
-    words are in its hover), ordered in that order by default. The user can
-    reorder groups by dragging a header (on another header it lands before or
+    place: this window's workspace folder (a home mark, unlike the two folder
+    marks), inside it, or outside it (the words are in its hover), ordered in
+    that order by default. A window that has opened no folder has no workspace
+    folder: no group leads, none is dimmed, all show the plain folder mark and
+    the hover names no place, so the list does not move when
+    another session is shown.
+    This window's workspace folder always leads; the
+    user can reorder the other groups by dragging a header (on another header it lands before or
     after by pointer position, on a group's sessions after that group; a line
     marks the place) or with Alt+Up/Down and Move Folder
     Up/Down on a focused header; the order is saved per workspace and takes
-    precedence over places. Each move saves the whole order shown at that
+    precedence over places for them. Each move saves the whole order shown at that
     moment. A group missing from the saved order, such as a new folder, keeps its
     default position after the group that precedes it by default. A group whose
     sessions are gone keeps its saved position for when it returns. Reset
@@ -1273,8 +1328,10 @@ name/title/task text is suppressed. Cards use at most
     The details form a non-modal dialog: entering it never selects or opens
     the session. The pointer can cross the gap, read, scroll and select text
     without a deadline. Full paths wrap in the card. Keyboard focus on a row
-    opens its details after the same delay; focus a mouse click leaves on a row
-    neither opens details nor keeps them open after the pointer leaves; Tab enters the dialog, Shift+Tab
+    opens its details after the same delay. Keyboard focus means focus that
+    arrived without a click, with no pointer use since: focus a
+    mouse click leaves on a row, whatever keys are pressed afterwards, neither
+    opens details nor keeps them open after the pointer leaves; Tab enters the dialog, Shift+Tab
     returns to the row, and Escape closes it without reopening until the
     trigger is left and entered again. A host Escape binding dismisses details
     even when keyboard focus remains in the terminal. A close button provides
@@ -1339,10 +1396,19 @@ name/title/task text is suppressed. Cards use at most
   Editor attachment without a confirmation prompt; external clients stay
   connected. Unresolved local PIDs defer a new attachment only when the target
   already has live clients whose local ownership may be unknown. They must not
-  block opening a detached target or focusing a verified owned view. Handoff
+  block opening a detached target or focusing a verified owned view. The
+  deferral is short: a terminal that has reported no process ID 5 seconds after
+  Berth first saw it, such as one whose process the editor could not reconnect
+  on reload, no longer defers anything and is not waited for; it counts again
+  once it reports one. Handoff
   still detaches only clients matched to identified local terminals; unresolved
   terminals are never disposed or assigned ownership. “Open to the Side” explicitly adds an Editor view. Startup opens
   at most one eligible session, not tabs for every background session.
+- **A failed refresh.** While a session list is shown, a refresh that fails
+  leaves the list in place and adds one line below it saying so, with Retry
+  and a dismiss button; the error text is in its hover. Dismissing hides the
+  line until a refresh succeeds and a later one fails. With no list to show,
+  the error text and Retry take the list's place.
 - **Find a session.** A native Quick Pick searches session name, exact-bound
   conversation title and folder across live and stopped inventory, listed in
   the sidebar's activity order. Results show
@@ -1714,17 +1780,22 @@ status-color=<colour> ; detail=<text>`, to each iTerm2 client of the session,
 and adds no display of its own: no badge, tab colour or notification, and no
 OSC 9;4, which older iTerm2 versions show as notification text.
 
-| Session | `status` | `detail` |
-|---|---|---|
-| working | `working` | empty |
-| waiting | `waiting` | the latest note |
-| done | `done` | empty |
-| its agent failed and tmux kept the pane (§5.4) | `error` | how the process ended |
-| no state | cleared | cleared |
+| Session | `status` | Dot | `detail` |
+|---|---|---|---|
+| working | `working` | yes | empty |
+| waiting | `waiting` | yes | the latest note |
+| done | `done` | no | empty |
+| its agent failed and tmux kept the pane (§5.4) | `error` | no | how the process ended |
+| no state | cleared | cleared | cleared |
 
-The status is one of these words alone, so iTerm2's default ranking
-(waiting, done, error, working) places the pane; free text belongs in the
-detail. A session with no state reports nothing rather than idle: Berth does
+The status is one of these words alone, so iTerm2 can place the pane by it;
+free text belongs in the detail. iTerm2 3.7.0 and 3.7.1 know `waiting`,
+`working` and `idle`, and count a pane with any other word as working when it
+has a dot and as idle when it has none
+([`WorkgroupIntrospection.swift`](https://github.com/gnachman/iTerm2/blob/v3.7.0/sources/ClaudeCode/Orchestration/WorkgroupIntrospection.swift)).
+A session whose turn is over or whose agent has exited therefore has no dot:
+the Cockpit lists it under Idle, and the tab keeps the coloured word. iTerm2's
+development branch also ranks `done` and `error`, between waiting and working. A session with no state reports nothing rather than idle: Berth does
 not know that an agent whose hooks are silent is idle.
 
 A pane's record says what the session it shows is doing, or is empty:
@@ -1903,6 +1974,15 @@ Checked 2026-10-25.
 - **Warp** (terminal app): vertical tabs with agent status, notifications,
   in-terminal code review, remote control for third-party CLI agents. Restores
   tabs and panes, not running agents. Some features need an account.
+- **[Orca](https://github.com/stablyai/orca)** (desktop app, MIT; checked
+  2026-12-04 at v1.4.288): its own editor, terminal and browser around one git
+  worktree per task, with orchestration, bots and a mobile app. A background
+  daemon keeps agent processes alive after the app quits, not across a reboot.
+  It lists live agents only in its own terminals, starts them from its agent
+  picker with permission-bypass flags by default, and resumes recorded
+  conversations by ID from each CLI's on-disk history. Agent state comes from
+  per-agent hooks, with OSC 7501 as the fallback (§12). No editor integration
+  beyond opening a folder in an external editor. Nothing is taken from it.
 
 Berth's difference: agents stay inside the user's existing hosts and their
 ecosystems, including remote workspaces; sessions outlive the host process;
@@ -1932,6 +2012,17 @@ These are delivery areas; current acceptance and gaps are tracked in the
 - Which host-native features beyond the session view earn a place (for
   example a per-session changes view built on VS Code's source control), judged
   by the rule in §2.
+- Whether tmux's OSC 7501 pane state becomes a state source for sessions
+  without hooks. The [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+  lets a program report `idle`, `working`, `done`, `blocked` or `error` to its
+  terminal. tmux master answers the probe and exposes the root record as
+  `pane_program_state`, `pane_program_name` and `pane_program_message`
+  ([issue 5713](https://github.com/tmux/tmux/issues/5713); read 2026-12-04, not
+  in release 3.8). Reading a pane format fits passive discovery (§2.1, §9). It
+  carries no conversation ID, so binding still needs hooks or native evidence,
+  and tmux drops the `blocked` reason. Evaluate when a tmux release ships it:
+  compare `pane_program_state` with hook-written `@berth_state` on live agents
+  before any use.
 
 
 ## 13. Product completion contract

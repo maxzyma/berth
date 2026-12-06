@@ -106,7 +106,8 @@ prompt. Busy programs are left running. From a ready shell,
 
 Berth reports agent state as iTerm2 [session status](https://iterm2.com/documentation-session-status.html),
 so the Session Status tool and the Cockpit (Window > Cockpit) list every pane's
-agent, those waiting for you first. The spinner iTerm2 draws on a background
+agent, those waiting for you first. iTerm2 3.7 lists a done or failed agent
+under Idle. The spinner iTerm2 draws on a background
 tab is its own activity indicator, which tmux's status line redraws set off;
 turn it off under Settings > Appearance > Tabs > Show activity indicator.
 

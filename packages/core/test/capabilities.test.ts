@@ -1,6 +1,8 @@
+import { shellQuote } from '../src/shell.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assessCapability, versionInspector } from '../src/agents/capabilities.js';
 import { getAdapter } from '../src/agents/registry.js';
@@ -47,8 +49,11 @@ test('CR51 version inspection is bounded, deduplicated and rejects ambiguous out
 
 test('CR51 doctor inspects the configured context PATH once and skips custom launchers', (t) => {
   const sb = sandbox(t), bin = sb.makeDir('bin'), script = join(bin, 'cursor-agent'), calls = join(bin, 'calls');
-  writeFileSync(script, `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(calls)},'call\\n');process.stdout.write('2025.09.12-4852336');`);
+  // A shell stub, run once beforehand: on a loaded machine the first run of a new file can outlast the 1 s probe limit.
+  writeFileSync(script, `#!/bin/sh\necho call >> ${shellQuote(calls)}\nprintf 2025.09.12-4852336\n`);
   chmodSync(script, 0o755);
+  spawnSync(script, ['--version']);
+  rmSync(calls, { force: true });
   sb.env.PATH = `${bin}:${sb.env.PATH}`;
   const original = sb.ctx(), ctx = { ...original, config: { ...original.config, agents: {} } };
   for (const name of ['one', 'two']) {
@@ -88,7 +93,8 @@ test('CR55 doctor distinguishes same-named standard CLIs in different session di
   const sb = sandbox(t), ctx = sb.ctx();
   const records = ['1', '2'].map((version) => {
     const cwd = sb.makeDir(`session-${version}`);
-    writeFileSync(join(cwd, 'claude'), `#!${process.execPath}\nprocess.stdout.write('2.1.${version}');`, { mode: 0o755 });
+    writeFileSync(join(cwd, 'claude'), `#!/bin/sh\nprintf 2.1.${version}\n`, { mode: 0o755 });
+    spawnSync(join(cwd, 'claude'), ['--version']); // first run of a new file, as above
     return { name: `session-${version}`, cwd, agent: 'claude', argv: 'claude', conversation: '', origin: 'none' };
   });
   ctx.store.write(records, {});

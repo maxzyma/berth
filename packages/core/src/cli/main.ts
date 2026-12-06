@@ -22,7 +22,7 @@ import { toolsFor } from '../tools.js';
 
 const USAGE = `usage: berth <command> [options]
 
-  ls [--json] [--known-only]                    all sessions; optionally skip discovery
+  ls [--json] [--known-only | --paced]          all sessions; optionally skip or pace discovery
   new <agent> [--name N] [--cwd D] [--origin O] [--require-ready [--editor]] [-- agent args]
   adopt <session> --agent <id> [--origin O]
   attach <session> [--origin O]
@@ -100,8 +100,8 @@ function readStdin(): string {
 function run(ctx: Context, command: string, rest: string[], out: Out): number {
   switch (command) {
     case 'ls': {
-      const { values } = parse(rest, { json: { type: 'boolean' }, 'known-only': { type: 'boolean' } });
-      const rows = values['known-only'] ? list(ctx) : inventory(ctx);
+      const { values } = parse(rest, { json: { type: 'boolean' }, 'known-only': { type: 'boolean' }, paced: { type: 'boolean' } });
+      const rows = values['known-only'] ? list(ctx) : inventory(ctx, { paced: values.paced });
       out(values.json ? JSON.stringify(rows, null, 2) : formatRows(rows));
       return ExitCode.ok;
     }

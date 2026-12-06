@@ -2,7 +2,7 @@ import { clientAttached, clientAttachedWhenReady, clientDetached } from '../src/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { killServer, sandbox, waitFor } from './helpers.js';
 import { presentState, sequencesFor } from '../src/present/state.js';
@@ -79,6 +79,11 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
   assert.equal(readFileSync(second, 'utf8').split(CLEAR).length, 2, 'a detached pane is cleared once');
   assert.equal(readFileSync(vscodeTty, 'utf8'), before, 'other terminals are left alone');
   assert.equal(readFileSync(plainTty, 'utf8'), '');
+  // A pane attached before Berth could mark it is remembered when a status is written to it.
+  const early = tty('iterm-tty-early');
+  presentState(sb.ctx().tmux, 'm', 'done', { clients: [{ tty: early, termtype: 'iTerm2 3.7.0' }] });
+  clientDetached(sb.ctx(), early);
+  assert.ok(readFileSync(early, 'utf8').endsWith(CLEAR), 'a status written outside an attach is cleared on detach');
 
   // An agent that failed and kept its pane is an error whatever state was last reported.
   sb.tmux('set-option', '-w', '-t', '=m:', 'remain-on-exit', 'on');
@@ -86,7 +91,7 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
   await waitFor(() => sb.ctx().tmux.paneExit('m'), 'kept failed pane');
   const failed = tty('iterm-tty-3');
   presentState(sb.ctx().tmux, 'm', 'working', { clients: [{ tty: failed, termtype: 'iTerm2 3.7.0' }, { tty: vscodeTty, termtype: 'xterm.js(6.1.0)' }] });
-  assert.ok(readFileSync(failed, 'utf8').includes('21337;indicator=#e05252;status=error;status-color=#e05252;detail=status 3'));
+  assert.ok(readFileSync(failed, 'utf8').includes('21337;indicator=;status=error;status-color=#e05252;detail=status 3'));
   assert.ok(readFileSync(vscodeTty, 'utf8').endsWith('\x1b]9;4;3;0\x07\x1b]2;● m\x07'), 'other terminals keep the reported state');
 });
 
@@ -152,7 +157,7 @@ test('I4 state sequences: OSC 9;4 and title for most terminals, OSC 21337 status
   assert.ok(!plain.includes('21337'));
   const waiting = sequencesFor('waiting', 'web', true, 'needs; approval');
   assert.equal(waiting, '\x1b]21337;indicator=#ebaa28;status=waiting;status-color=#ebaa28;detail=needs  approval\x07');
-  assert.equal(sequencesFor('done', 'web', true, 'stale note'), '\x1b]21337;indicator=#50b464;status=done;status-color=#50b464;detail=\x07');
+  assert.equal(sequencesFor('done', 'web', true, 'stale note'), '\x1b]21337;indicator=;status=done;status-color=#50b464;detail=\x07');
   assert.equal(sequencesFor('', 'web', true), '\x1b]21337;indicator=;status=;status-color=;detail=\x07');
   for (const seq of [waiting, sequencesFor('working', 'web', true)]) {
     assert.ok(!/1337;SetBadgeFormat|6;1;bg|\]9;4;|\]9;[^4]/.test(seq), 'no badge, colour, progress or notification for iTerm2');
@@ -177,7 +182,7 @@ test('I4 presentState writes to each attached client and ignores ones that are g
   });
   assert.equal(written, 2);
   assert.ok(readFileSync(vscode, 'utf8').includes('9;4;0;0'));
-  assert.ok(readFileSync(iterm, 'utf8').includes('21337;indicator=#50b464'));
+  assert.ok(readFileSync(iterm, 'utf8').includes('21337;indicator=;status=done;status-color=#50b464'));
 });
 
 test('C14 a terminal bell marks agents without hooks as waiting; hooked agents and seen sessions are left alone', async (t) => {
@@ -345,4 +350,16 @@ test('reattaching a managed session skips discovery; attaching an unmanaged one 
   assert.equal(agentOf('loose'), '', 'a managed reattach does not scan other sessions');
   clientAttached(ctx, { session: 'loose', tty: await attach('loose'), termtype: '' });
   assert.equal(agentOf('loose'), 'claude');
+});
+
+test('a terminal nobody reads never holds up a state write (spec §4.2.2)', (t) => {
+  const sb = sandbox(t), ctx = sb.ctx();
+  const unread = join(sb.root, 'unread-tty');
+  assert.equal(spawnSync('mkfifo', [unread]).status, 0);
+  const reader = openSync(unread, constants.O_RDONLY | constants.O_NONBLOCK); // attached, and never read
+  t.after(() => closeSync(reader));
+  const started = Date.now();
+  // Far more than a pipe holds: a waiting write would stop here for good.
+  for (let i = 0; i < 4000; i++) presentState(ctx.tmux, 'web', 'working', { clients: [{ tty: unread, termtype: 'xterm.js' }] });
+  assert.ok(Date.now() - started < 10_000);
 });

@@ -17,6 +17,12 @@ export function handoffSources<T extends { ancestors: number[] }>(
   return clients.filter(client => client.ancestors.some(pid => unownedPids.has(pid)));
 }
 
+/** How long a terminal may go without reporting a process ID before it stops deferring anything (spec §6). */
+export const PID_GIVE_UP_MS = 5000;
+export function stillIdentifiable(firstSeen: number, reported: boolean, now: number): boolean {
+  return reported || now - firstSeen < PID_GIVE_UP_MS;
+}
+
 export function persistentTerminalOptions(owner: string) {
   return { isTransient: false, env: { [TERMINAL_OWNER_ENV]: owner } };
 }

@@ -27,7 +27,7 @@ interface SavedState {
 
 const vscode = acquireVsCodeApi();
 const OTHER = '\u0000other';
-const PLACE_ICON = { workspace: 'root-folder', inside: 'file-directory', outside: 'folder-library' } as const;
+const PLACE_ICON = { workspace: 'home', inside: 'file-directory', outside: 'folder-library' } as const;
 const STATE_WORDS: Record<RowView['icon'], string> = {
   working: 'working',
   waiting: 'waiting for you',
@@ -44,7 +44,6 @@ type Item = { id: string; kind: 'group'; group: GroupView | Other }
 type Other = { cwd: string; label: string; rows: RowView[]; other: true };
 
 /** Details follow keyboard focus only; focus left by a mouse click opens nothing (spec §6). */
-const keyboardFocus = (e: FocusEvent) => (e.currentTarget as HTMLElement).matches(':focus-visible');
 
 /** Rows a group shows before Show more, and how many each activation adds (spec §6). */
 const FIRST_ROWS = 5;
@@ -56,11 +55,12 @@ const TOP = '\u0000top';
 const GROUP_MIME = 'application/x-berth-group';
 
 class BerthSessions extends LitElement {
-  static properties = { error: { state: true }, model: { state: true }, settings: { state: true }, focusId: { state: true }, selectedSession: { state: true }, drop: { state: true } };
+  static properties = { dismissed: { state: true }, error: { state: true }, model: { state: true }, settings: { state: true }, focusId: { state: true }, selectedSession: { state: true }, drop: { state: true } };
   declare model: { tree: TreeView; flatten: boolean } | undefined;
   declare settings: ViewSettings | undefined;
   private selectedSession?: string;
   private error = '';
+  private dismissed = '';
   declare focusId: string | undefined;
   private collapsed: Set<string>;
   /** Rows shown per group beyond the first five; not saved, so a reload starts at five. */
@@ -93,6 +93,7 @@ class BerthSessions extends LitElement {
       this.clipboard.complete(message.id, message.success);
     } else if (message.type === 'error') {
       this.error = message.message;
+      if (!this.error) this.dismissed = '';
     } else if (message.type === 'dismissDetails') {
       this.hover.dismiss();
     } else if (message.type === 'model') {
@@ -185,12 +186,6 @@ class BerthSessions extends LitElement {
     const line = this.dropLine(items);
     const mark = (id: string) => (line?.id === id ? line.mark : '');
     return html`
-      ${this.error ? html`
-        <div class="view-error" role="alert">
-          <p>${this.error}</p>
-          ${this.model ? html`<p>Showing the last available session list.</p>` : nothing}
-          <button class="view-action" @click=${() => vscode.postMessage({ type: 'retry' })}>Retry</button>
-        </div>` : nothing}
       <div class="list" role="tree" aria-label="Agent sessions" @keydown=${(e: KeyboardEvent) => this.key(e, items)}
         @dragover=${(e: DragEvent) => this.dragOver(e, items)} @drop=${(e: DragEvent) => this.dropGroup(e)}
         @dragleave=${(e: DragEvent) => { if (!(e.relatedTarget instanceof Node && (e.currentTarget as Node).contains(e.relatedTarget))) this.drop = undefined; }}>
@@ -204,6 +199,17 @@ class BerthSessions extends LitElement {
         <div class="empty">
           <p>No sessions yet.</p>
           <button class="view-action" @click=${() => vscode.postMessage({ type: 'new' })}>New Session</button>
+        </div>` : nothing}
+      ${this.error && !this.model ? html`
+        <div class="view-error" role="alert">
+          <p>${this.error}</p>
+          <button class="view-action" @click=${() => vscode.postMessage({ type: 'retry' })}>Retry</button>
+        </div>` : nothing}
+      ${this.error && this.model && this.error !== this.dismissed ? html`
+        <div class="view-notice" role="alert" title=${this.error}>
+          <span class="text">Could not refresh. Showing the last session list.</span>
+          <button class="view-action" @click=${() => vscode.postMessage({ type: 'retry' })}>Retry</button>
+          <button class="notice-close" aria-label="Dismiss" title="Dismiss" @click=${() => { this.dismissed = this.error; }}>${codicon('close')}</button>
         </div>` : nothing}`;
   }
 
@@ -234,7 +240,7 @@ class BerthSessions extends LitElement {
       @click=${() => this.toggle(group.cwd)}
       @focus=${(e: FocusEvent) => {
         this.focusId = `g:${group.cwd}`;
-        if (!other && keyboardFocus(e)) this.hover.schedule(e.currentTarget as HTMLElement, group.hover, this.settings);
+        if (!other && this.hover.keyboardFocused(e.currentTarget as HTMLElement)) this.hover.schedule(e.currentTarget as HTMLElement, group.hover, this.settings);
       }}
       @mousemove=${(e: MouseEvent) => !other && this.hover.schedule(e.currentTarget as HTMLElement, group.hover, this.settings, '', e)}
       @mouseenter=${(e: MouseEvent) => !other && this.hover.schedule(e.currentTarget as HTMLElement, group.hover, this.settings, '', e)}
@@ -278,7 +284,7 @@ class BerthSessions extends LitElement {
       @click=${() => this.show(row.name)}
       @focus=${(e: FocusEvent) => {
         this.focusId = `s:${row.name}`;
-        if (keyboardFocus(e)) this.hover.schedule(e.currentTarget as HTMLElement, row.hover, this.settings, row.agent);
+        if (this.hover.keyboardFocused(e.currentTarget as HTMLElement)) this.hover.schedule(e.currentTarget as HTMLElement, row.hover, this.settings, row.agent);
       }}
       @mousemove=${(e: MouseEvent) => this.hover.schedule(e.currentTarget as HTMLElement, row.hover, this.settings, row.agent, e)}
       @mouseenter=${(e: MouseEvent) => this.hover.schedule(e.currentTarget as HTMLElement, row.hover, this.settings, row.agent, e)}

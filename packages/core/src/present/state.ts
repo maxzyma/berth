@@ -1,7 +1,7 @@
 import type { Context } from '../context.js';
 import { withLock } from '../restore/lock.js';
 import { formatFields, readFields } from '../tmux/fields.js';
-import { appendFileSync } from 'node:fs';
+import { closeSync, constants, openSync, writeSync } from 'node:fs';
 import type { Tmux } from '../tmux/client.js';
 
 /**
@@ -25,6 +25,20 @@ const ITERM_COLOUR: Record<string, string> = { working: '#4f8fe6', waiting: '#eb
 const OSC = '\x1b]';
 const ST = '\x07';
 
+/**
+ * Write to a client's terminal without ever waiting for it (spec §4.2.2): a
+ * terminal nobody reads would otherwise hold the caller, and the state lock
+ * with it, for as long as it stays unread. What does not fit is dropped.
+ */
+export function writeTty(tty: string, text: string): void {
+  const fd = openSync(tty, constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK | constants.O_NOCTTY);
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function isIterm2(termtype: string): boolean {
   return /^iTerm2\b/i.test(termtype);
 }
@@ -39,10 +53,17 @@ export function sequencesFor(state: string, session: string, iterm2: boolean, no
     const colour = ITERM_COLOUR[state];
     if (!colour) return `${OSC}21337;indicator=;status=;status-color=;detail=${ST}`;
     const detail = state === 'waiting' || state === 'error' ? statusText(note) : '';
-    return `${OSC}21337;indicator=${colour};status=${state};status-color=${colour};detail=${detail}${ST}`;
+    // The dot alone reads as working to an iTerm2 that does not know the word (spec §7.4).
+    const dot = state === 'working' || state === 'waiting' ? colour : '';
+    return `${OSC}21337;indicator=${dot};status=${state};status-color=${colour};detail=${detail}${ST}`;
   }
   const glyph = GLYPH[state];
   return `${OSC}9;4;${PROGRESS[state] ?? '0'};0${ST}${OSC}2;${glyph ? `${glyph} ` : ''}${session}${ST}`;
+}
+
+/** Server option remembering that Berth wrote an iTerm2 status to this tty: a detached client has no terminal type (spec §7.4). */
+export function statusFlag(tty: string): string {
+  return `@berth_iterm2_${tty.replace(/[^A-Za-z0-9]/g, '_')}`;
 }
 
 export interface Client {
@@ -71,7 +92,8 @@ export function presentState(tmux: Tmux, session: string, state: string, options
   for (const client of clients) {
     try {
       const shown = exited && isIterm2(client.termtype) ? sequencesFor('error', session, true, exited) : sequencesFor(state, session, isIterm2(client.termtype), options.note ?? '');
-      appendFileSync(client.tty, shown);
+      writeTty(client.tty, shown);
+      if (isIterm2(client.termtype)) tmux.run(['set-option', '-g', statusFlag(client.tty), '1'], true);
       written++;
     } catch {
       // A client that went away or a tty we cannot write is not an error.

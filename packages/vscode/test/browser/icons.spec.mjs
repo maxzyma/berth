@@ -94,9 +94,9 @@ const functions = {
   close: 'Close details', comment: 'Notification', 'comment-discussion': 'Topic',
   'debug-disconnect': 'Detached', 'debug-stop': 'Stopped state', eye: 'Shown here',
   'file-directory': 'Inside workspace', folder: 'Directory path', 'folder-library': 'Outside workspace',
-  'folder-opened': 'Choose folder', 'git-branch': 'Git branch', history: 'Stopped connection',
+  'folder-opened': 'Choose folder', 'git-branch': 'Git branch', home: 'Workspace folder', history: 'Stopped connection',
   info: 'Conversation information', 'link-external': 'Other terminal', refresh: 'Refresh sessions',
-  'root-folder': 'Workspace root', sync: 'Working', terminal: 'Shell / unknown', warning: 'Missing hooks',
+  sync: 'Working', terminal: 'Shell / unknown', warning: 'Missing hooks',
 };
 
 for (const theme of ['dark', 'light', 'hc', 'hclight']) {

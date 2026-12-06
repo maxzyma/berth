@@ -4,10 +4,23 @@
 
 ### iTerm2
 
-- Agent state is reported as iTerm2 session status with the status words `working`, `waiting`, `done` and `error`, so iTerm2's Session Status tool, Cockpit and status notifications rank and list agent panes, those waiting for you first. The note of a waiting session moved from the tab subtitle to the status detail.
+- Agent state is reported as iTerm2 session status with the status words `working`, `waiting`, `done` and `error`, so iTerm2's Session Status tool, Cockpit and status notifications rank and list agent panes, those waiting for you first. A working or waiting pane has a dot; a done or failed one shows the word alone, so iTerm2 3.7 lists it as idle rather than working. The note of a waiting session moved from the tab subtitle to the status detail.
 - A pane that stops showing an agent session no longer keeps its last status: detaching, or switching to a session without an agent, clears it.
 - An agent that failed and kept its session shows `error` with how it ended.
 - A session started under an earlier version no longer repeats its state in the tab title.
+
+### Sessions view
+
+- Berth no longer freezes when a terminal stops reading. State is written to each attached terminal; a terminal nobody reads, such as one VS Code could not reconnect after a reload, used to hold that write, and the state lock with it, for as long as it stayed unread. Meanwhile every click failed with "Another Berth operation" after five seconds and agents waited on their hooks. The write no longer waits. This fault dates from the first release that showed state on terminals.
+- A terminal that never reports a process ID no longer keeps "Terminal identification is still in progress" up for good, or adds a wait to every click: after 5 seconds it stops counting.
+- This window's folder always leads the list, with a home mark that sets it apart from the other folder marks. A saved folder order applies to the groups below it.
+- A session's details no longer stay open after the pointer leaves when a key was pressed after clicking its row.
+- Clicking a stopped session whose folder no longer exists says so and offers Choose Recovery Folder and Forget Session, instead of an error showing only a path.
+- A failed refresh no longer puts the command line above the list. One line below the list says the list is the last one read, with Retry and a dismiss button; the error text is in its hover.
+- A live session that shares its name with a stopped conversation waiting to be restored no longer makes Berth take a full snapshot, with every session's scrollback, on every refresh.
+- Refreshing costs less. Looking for agents started by hand and the Claude activity check run at most once in 10 seconds per tmux server, whatever the number of windows, instead of every 2 seconds in each window; they still run at once when a terminal opens or closes or you act in the view. An agent started by hand without Berth's hooks is listed within 10 seconds.
+- Clicking a session shows its terminal first and checks terminal ownership after.
+- Clicking a session no longer takes a full snapshot each time; one is taken only when the click changes what the session records.
 
 ## 0.4.14
 

@@ -446,6 +446,10 @@ test('V13 folders are placed relative to the workspace; New Session lists agents
   const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, conversation: 'c', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const });
   const tree = buildTree([row('o', '/elsewhere'), row('i', '/ws/sub'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: ['/ws'] });
   assert.deepEqual(tree.groups.map((g) => [g.cwd, g.place]), [['/ws', 'workspace'], ['/ws/sub', 'inside'], ['/elsewhere', 'outside']]);
+  const saved = buildTree([row('o', '/elsewhere'), row('i', '/ws/sub'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: ['/ws'], groupOrder: ['/elsewhere', '/ws', '/ws/sub'] });
+  assert.deepEqual(saved.groups.map((g) => g.cwd), ['/ws', '/elsewhere', '/ws/sub'], "this window's folder leads whatever order is saved");
+  const empty = buildTree([row('o', '/elsewhere'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: [] });
+  assert.deepEqual(empty.groups.map((g) => g.place), ['inside', 'inside'], 'a window with no folder leads with none and dims none');
 
   const agents = ['claude', 'codex', 'gemini', 'shell'].map((id) => ({ id }));
   assert.deepEqual(orderAgents(agents, ['shell', 'codex', 'nope']).map((a) => a.id), ['shell', 'codex', 'claude', 'gemini']);

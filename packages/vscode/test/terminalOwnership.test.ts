@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { handoffSources, persistentTerminalOptions, restoredTerminalSession, terminalProcessOwned, TERMINAL_OWNER_ENV } from '../src/terminalOwnership.js';
+import { handoffSources, stillIdentifiable, PID_GIVE_UP_MS, persistentTerminalOptions, restoredTerminalSession, terminalProcessOwned, TERMINAL_OWNER_ENV } from '../src/terminalOwnership.js';
 
 test('an unresolved terminal does not block detached targets or owned views, but cannot authorize handoff', () => {
   const local = { ancestors: [42, 1] }, unknown = { ancestors: [99, 1] };
@@ -41,4 +41,10 @@ test('restoration rejects unrelated terminals and missing live identity', () => 
   assert.equal(restoredTerminalSession(env, 'owner-one', undefined, sessions), undefined);
   assert.equal(restoredTerminalSession(env, 'owner-one', 43, sessions), undefined);
   assert.equal(restoredTerminalSession(env, '', 42, sessions), undefined);
+});
+
+test('a terminal that never reports a process ID stops deferring after the give-up time (spec §6)', () => {
+  assert.equal(stillIdentifiable(0, false, PID_GIVE_UP_MS - 1), true);
+  assert.equal(stillIdentifiable(0, false, PID_GIVE_UP_MS), false);
+  assert.equal(stillIdentifiable(0, true, PID_GIVE_UP_MS * 10), true, 'it counts again once it reports one');
 });

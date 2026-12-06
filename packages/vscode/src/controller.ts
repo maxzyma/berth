@@ -272,7 +272,8 @@ export class Controller {
   }
 
   private attached(name: string): void {
-    if (list(this.ctx).find((row) => row.name === name && row.live)?.managed) {
+    // Managed means the live session records an agent; the full listing is not needed to know it.
+    if (this.ctx.tmux.listSessions().find((row) => row.name === name)?.meta.agent) {
       stamp(this.ctx, name, { origin: 'vscode', ownerWorkspace: this.host.ownerWorkspace?.() ?? '' });
       clearBell(this.ctx, name);
       this.ctx.tmux.setTitle(name);

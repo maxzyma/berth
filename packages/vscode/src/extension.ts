@@ -36,7 +36,7 @@ const APPLIED_LAYOUT = 'berth.appliedLayoutVersion';
 
 /** A folder's place in the folder picker, by icon and colour (spec §6). */
 const PLACE_ICONS: Record<Place, vscode.ThemeIcon> = {
-  workspace: new vscode.ThemeIcon('root-folder', new vscode.ThemeColor('charts.blue')),
+  workspace: new vscode.ThemeIcon('home', new vscode.ThemeColor('charts.blue')),
   inside: new vscode.ThemeIcon('file-directory'),
   outside: new vscode.ThemeIcon('folder-library', new vscode.ThemeColor('disabledForeground')),
 };
@@ -80,9 +80,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       'Use Berth Layout', 'Keep Current Layout'),
     create: () => vscode.commands.executeCommand('berth.applyLayout'),
   });
+  // A stopped session whose folder is gone cannot be opened: say why and offer what can be done (spec §5.4).
+  const show = async (name: string): Promise<void> => {
+    const row = controller.row(name);
+    if (row && !row.live && row.cwdMissing) {
+      const repair = 'Choose Recovery Folder…', forget = 'Forget Session…';
+      const picked = await vscode.window.showWarningMessage(`${name} cannot be restored: its folder no longer exists (${row.cwd}).`, repair, forget);
+      if (picked) await vscode.commands.executeCommand(picked === repair ? 'berth.recoveryFolder' : 'berth.forget', { session: name });
+      return;
+    }
+    await controller.show(name);
+  };
   const view = new SessionsView(context.extensionUri, (message) => {
     if (message.type === 'checkRecovery' && typeof message.session === 'string') void vscode.commands.executeCommand('berth.checkRecovery', { session: message.session });
-    if (message.type === 'show') void controller.show(message.session).then(() => refresh()).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
+    if (message.type === 'show') void show(message.session).then(() => refresh()).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
     if (message.type === 'ready' || message.type === 'retry') void refresh();
     if (message.type === 'new') void vscode.commands.executeCommand('berth.new');
     if (message.type === 'newIn') void startSession(message.cwd);
@@ -92,7 +103,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }, vscode.Uri.joinPath(context.globalStorageUri, 'host-icons'));
   void resolveHostIcons(context.globalStorageUri.fsPath).then(icons => view.setHostIcons(icons));
   context.subscriptions.push(view, vscode.window.registerWebviewViewProvider(VIEW_ID, view));
-  host.focusSession = (name) => void controller.show(name).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
+  host.focusSession = (name) => void show(name).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
   // Follow the shown session in the explorer when its folder is in the workspace.
   const follower = createSessionFollower({
     current: () => vscode.window.activeTerminal,
@@ -179,8 +190,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     })().finally(() => { knownTask = undefined; });
     return knownTask;
   };
-  const refresh = (requestAgain = true): Promise<void> => {
+  // The timer and focus changes list at the core's pace; a session event or a user action asks for discovery now (spec §4.3).
+  let discoverNow = false;
+  const refresh = (requestAgain = true, discover = requestAgain): Promise<void> => {
     if (!environmentReady) return Promise.resolve();
+    if (discover) discoverNow = true;
     if (refreshTask) {
       if (requestAgain) refreshAgain = true;
       return refreshTask;
@@ -201,7 +215,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           }
           const revision = terminalRevision;
           const sequence = ++sampleSequence;
-          const sample = await sampleInventory(context.asAbsolutePath('dist/cli.mjs'), ctx.env);
+          const paced = !discoverNow;
+          discoverNow = false;
+          const sample = await sampleInventory(context.asAbsolutePath('dist/cli.mjs'), ctx.env, undefined, paced);
           if (revision !== terminalRevision) { refreshAgain = true; continue; }
           for (const row of sample.rows) if (row.agent === 'codex' && row.profile) upgradeHooks(row.profile);
           await host.updateTerminalPids();
@@ -534,10 +550,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const session = terminal && host.sessionOf(terminal);
       const row = session ? controller.row(session) : undefined;
       if (row) follow(row);
-      void refresh();
+      void refresh(true, false);
     }),
-    vscode.window.tabGroups.onDidChangeTabs(() => { follower.cancel(); renderLocal(); void refresh(); }),
-    vscode.window.tabGroups.onDidChangeTabGroups(() => { follower.cancel(); renderLocal(); void refresh(); }),
+    vscode.window.tabGroups.onDidChangeTabs(() => { follower.cancel(); renderLocal(); void refresh(true, false); }),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => { follower.cancel(); renderLocal(); void refresh(true, false); }),
   );
   refresh();
 }

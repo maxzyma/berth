@@ -1,7 +1,7 @@
 /** The VS Code side of session terminals: opening, tracking and notifying (spec §6). */
 import * as vscode from 'vscode';
 import { connections, handoffTerminalClients, sessionForTerminal, HostRegistration, workspaceIdentity, waitForAttachment, type Context, type SessionRow } from '@berthdev/berth';
-import { handoffSources, persistentTerminalOptions, restoredTerminalSession, terminalProcessOwned, TERMINAL_OWNER_ENV } from './terminalOwnership.js';
+import { handoffSources, stillIdentifiable, persistentTerminalOptions, restoredTerminalSession, terminalProcessOwned, TERMINAL_OWNER_ENV } from './terminalOwnership.js';
 import { deliverNotification, notificationChannel, notifySystem } from './notifications.js';
 import { renameSession, resolveTerminalPids } from './inventory.js';
 import type { Host, TerminalRole } from './controller.js';
@@ -34,6 +34,16 @@ export class TerminalHost implements Host {
   private readonly side = new Map<vscode.Terminal, string>();
   private pids = new Set<number>();
   private pidsReady = false;
+  // A terminal the editor could not reconnect never reports a process ID (spec §6).
+  private firstSeen = new WeakMap<vscode.Terminal, number>();
+  private reported = new WeakSet<vscode.Terminal>();
+  private identifiable(terminal: vscode.Terminal, now: number): boolean {
+    if (!this.firstSeen.has(terminal)) {
+      this.firstSeen.set(terminal, now);
+      void Promise.resolve(terminal.processId).then(pid => { if (pid !== undefined) this.reported.add(terminal); }, () => undefined);
+    }
+    return stillIdentifiable(this.firstSeen.get(terminal)!, this.reported.has(terminal), now);
+  }
   private terminalIds = new Map<vscode.Terminal, number>();
   private sessionsByPid = new Map<number, string>();
   private revivedOwners = new Map<vscode.Terminal, { pid: number; owned: boolean; checked: number }>();
@@ -50,9 +60,11 @@ export class TerminalHost implements Host {
 
   async updateTerminalPids(): Promise<void> {
     this.syncWorkspace();
-    const terminals = [...vscode.window.terminals];
+    const now = Date.now();
+    const terminals = vscode.window.terminals.filter(terminal => this.identifiable(terminal, now));
     const { pids, ready } = await resolveTerminalPids(terminals.map(terminal => terminal.processId));
-    this.pidsReady = ready && terminals.length === vscode.window.terminals.length && terminals.every(terminal => vscode.window.terminals.includes(terminal));
+    const current = vscode.window.terminals.filter(terminal => this.identifiable(terminal, now));
+    this.pidsReady = ready && terminals.length === current.length && terminals.every(terminal => current.includes(terminal));
     this.pids = new Set(pids.filter((pid, i): pid is number => pid !== undefined && !terminals[i].exitStatus && vscode.window.terminals.includes(terminals[i])));
     this.terminalIds = new Map(terminals.flatMap((terminal, i) => this.pids.has(pids[i]!) ? [[terminal, pids[i]!] as const] : []));
     const clients = connections(this.ctx.tmux);
@@ -163,19 +175,25 @@ export class TerminalHost implements Host {
   }
 
   async focusExisting(session: string): Promise<boolean> {
-    await this.updateTerminalPids();
     // Reuse owned Editor views; unowned local clients are handed off after confirmation.
-    const owned = new Set([...(this.main ? [this.main.terminal] : []), ...this.side.keys()]);
-    const candidates = vscode.window.terminals.filter(terminal => {
-      const pid = this.terminalIds.get(terminal);
-      return owned.has(terminal) && !terminal.exitStatus && pid !== undefined && this.sessionsByPid.get(pid) === session;
-    });
-    const terminal = candidates.find(candidate => candidate === vscode.window.activeTerminal) ?? candidates[0];
+    const pick = () => {
+      const owned = new Set([...(this.main ? [this.main.terminal] : []), ...this.side.keys()]);
+      const candidates = vscode.window.terminals.filter(terminal => {
+        const pid = this.terminalIds.get(terminal);
+        return owned.has(terminal) && !terminal.exitStatus && pid !== undefined && this.sessionsByPid.get(pid) === session;
+      });
+      return candidates.find(candidate => candidate === vscode.window.activeTerminal) ?? candidates[0];
+    };
+    // Show at once from the last refresh's mapping; every decision below uses a fresh one (spec §4.2.2).
+    const shown = pick();
+    shown?.show(false);
+    await this.updateTerminalPids();
+    const terminal = pick();
     if (!terminal) return false;
     if (this.main && this.main.terminal !== terminal) this.side.set(this.main.terminal, this.main.session);
     this.side.delete(terminal);
     this.main = { terminal, session };
-    terminal.show(false);
+    if (terminal !== shown) terminal.show(false);
     const sources = await this.unownedClients(session, true);
     const pid = this.terminalIds.get(terminal);
     if (sources.length && pid) handoffTerminalClients(this.ctx.tmux, session, pid, sources);

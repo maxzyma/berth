@@ -125,3 +125,24 @@ setInterval(() => {
   assert.ok(ctx.store.newest()?.sessions[0].profile, 'migration is durable');
   assert.equal(ctx.store.newest()?.sessions[0].bindingIssue, undefined);
 });
+
+test('a paced listing discovers at most once per interval; an unpaced one always does (spec §4.3)', async (t) => {
+  const { shellQuote } = await import('../src/shell.js');
+  const { sessionProducers } = await import('../src/registry/discover.js');
+  const { inventory } = await import('../src/registry/sessions.js');
+  const sb = sandbox(t), ctx = sb.ctx(), script = join(sb.root, 'claude');
+  writeFileSync(script, 'setInterval(() => {}, 1000);');
+  const start = async (name: string) => {
+    ctx.tmux.newSession(name, sb.root, `${shellQuote(process.execPath)} ${shellQuote(script)}`);
+    await waitFor(() => sessionProducers(ctx, name)[0], 'agent process');
+  };
+  const agent = (name: string) => ctx.tmux.listSessions().find((row) => row.name === name)?.meta.agent;
+  await start('first');
+  inventory(ctx, { paced: true });
+  assert.equal(agent('first'), 'claude', 'the first paced listing discovers');
+  await start('second');
+  assert.ok(inventory(ctx, { paced: true }).some((row) => row.name === 'first'), 'a paced listing still lists');
+  assert.equal(agent('second'), undefined, 'within the interval a paced listing only reads');
+  inventory(ctx);
+  assert.equal(agent('second'), 'claude', 'an unpaced listing discovers at once');
+});

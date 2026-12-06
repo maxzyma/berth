@@ -15,6 +15,14 @@ Hand-maintained; `CLAUDE.md` is a link to this file.
 | Placing new content | [.claude/rules/carriers.md](.claude/rules/carriers.md) |
 | Writing anything that will be committed | [.claude/rules/de-identification.md](.claude/rules/de-identification.md) |
 
+## Before proposing or building anything
+
+Check the change against the four positions of the philosophy at the top of
+[spec §2](design/spec.md#2-goals). If it conflicts with one, stop and tell the
+maintainer which position and why; do not work around it or reinterpret the
+position to fit. Changing a position is the maintainer's decision and edits the
+spec first.
+
 ## Easiest to get wrong
 
 Each is defined in the spec; listed here because it is easy to miss.

@@ -1,10 +1,9 @@
 import { withLock } from '../restore/lock.js';
 import { createHash } from 'node:crypto';
 import { profileEnvironment, readProfile } from '../agents/profile.js';
-import { appendFileSync } from 'node:fs';
 import type { Context } from '../context.js';
 import { stamp } from '../registry/sessions.js';
-import { clientsOf, isIterm2, presentState, sequencesFor } from './state.js';
+import { clientsOf, isIterm2, presentState, sequencesFor, statusFlag, writeTty } from './state.js';
 import { hookHint, hookStatus } from '../agents/hooks.js';
 import { adoptDiscovered } from '../snapshot/take.js';
 import { formatFields, readFields } from '../tmux/fields.js';
@@ -75,20 +74,14 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   }
   if (isIterm2(client.termtype)) {
     try {
-      appendFileSync(client.tty, setUserVar(PANE_VARIABLE, client.session));
+      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session));
     } catch {
       // The client went away; nothing to mark.
     }
-    ctx.tmux.run(['set-option', '-g', statusFlag(client.tty), '1'], true);
     if (live.meta.origin !== 'iterm2') stamp(ctx, client.session, { origin: 'iterm2' });
   }
   presentState(ctx.tmux, client.session, live.meta.state ?? '', { note: live.meta.note, clients: [{ tty: client.tty, termtype: client.termtype }] });
   if (live.meta.origin !== 'vscode') hintHooksOnce(ctx, live.meta.agent, client.tty, live.meta.profile);
-}
-
-/** Server option remembering that Berth wrote an iTerm2 status to this tty: a detached client has no terminal type (spec §7.4). */
-function statusFlag(tty: string): string {
-  return `@berth_iterm2_${tty.replace(/[^A-Za-z0-9]/g, '_')}`;
 }
 
 /** Clear the iTerm2 status Berth wrote to `tty`; other ttys are not Berth's to clear. */
@@ -97,7 +90,7 @@ function clearStatus(ctx: Context, tty: string): void {
   if (!ctx.tmux.run(['show-option', '-gqv', flag], true).stdout.trim()) return;
   ctx.tmux.run(['set-option', '-gu', flag], true);
   try {
-    appendFileSync(tty, sequencesFor('', '', true));
+    writeTty(tty, sequencesFor('', '', true));
   } catch {
     // The pane closed with its client.
   }

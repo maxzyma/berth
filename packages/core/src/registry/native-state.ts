@@ -26,8 +26,9 @@ function eligible(session: LiveSession): boolean {
 }
 
 /** Called under the state lock; one least-recently attempted profile per pass. */
-export function prepareNativeState(ctx: Context): NativeCandidate[] {
-  const live = ctx.tmux.listSessions().filter(eligible);
+export function prepareNativeState(ctx: Context, claude = true): NativeCandidate[] {
+  // The Claude query starts a process; a paced listing between discoveries skips it (spec §4.3).
+  const live = ctx.tmux.listSessions().filter(eligible).filter((session) => claude || session.meta.agent !== 'claude');
   const saved = ctx.store.newest()?.sessions ?? [];
   const groups = new Map<string, LiveSession[]>();
   for (const session of live) {

@@ -23,9 +23,12 @@ test('whole journey: list, empty entry, recovery and stopped session', async ({ 
     sendModel(fixture);
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'error', message: 'tmux could not be reached.' } }));
   });
-  await expect(frame.getByRole('alert')).toContainText('last available session list');
+  await expect(frame.getByRole('alert')).toContainText('Showing the last session list');
+  await expect(frame.getByRole('alert')).toHaveAttribute('title', 'tmux could not be reached.');
   await frame.getByRole('button', { name: 'Retry' }).click();
   expect(await frame.locator('body').evaluate(() => messages.some(m => m.type === 'retry'))).toBe(true);
+  await frame.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(frame.getByRole('alert')).toHaveCount(0);
   await page.locator('iframe').screenshot({ path: info.outputPath('03-recovery.png') });
   await frame.locator('body').evaluate(() => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'error', message: '' } }));
