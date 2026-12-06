@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HostRegistration, registeredHosts, workspaceIdentity } from '../src/registry/hosts.js';
+import { HostRegistration, legacyWorkspaceKey, registeredHosts, workspaceIdentity } from '../src/registry/hosts.js';
 import { sandbox, waitFor } from './helpers.js';
 import { spawn } from 'node:child_process';
 import { connections } from '../src/tmux/connections.js';
@@ -9,6 +9,17 @@ test('Workspace identity uses full registered URIs, independent of root order', 
   assert.notEqual(workspaceIdentity(['file:///a/project'])?.key, workspaceIdentity(['file:///b/project'])?.key);
   assert.equal(workspaceIdentity(['file:///a', 'file:///b'])?.key, workspaceIdentity(['file:///b', 'file:///a'])?.key);
   assert.equal(workspaceIdentity([]), undefined);
+});
+
+test('A workspace file keeps its key when folders are added; the earlier key stays computable', () => {
+  const file = 'file:///w/team.code-workspace';
+  assert.equal(workspaceIdentity(['file:///a'], file)?.key, workspaceIdentity(['file:///a', 'file:///b'], file)?.key);
+  assert.notEqual(workspaceIdentity(['file:///a'], file)?.key, workspaceIdentity(['file:///a'])?.key);
+  assert.notEqual(workspaceIdentity(['file:///a'], file)?.key, workspaceIdentity(['file:///a'], 'file:///w/other.code-workspace')?.key);
+  assert.notEqual(legacyWorkspaceKey(['file:///a'], file), workspaceIdentity(['file:///a'], file)?.key);
+  assert.notEqual(legacyWorkspaceKey(['file:///a'], file), legacyWorkspaceKey(['file:///a', 'file:///b'], file));
+  assert.equal(legacyWorkspaceKey(['file:///a']), workspaceIdentity(['file:///a'])?.key, 'a single folder never changed');
+  assert.equal(legacyWorkspaceKey([]), undefined);
 });
 
 test('Only one live window claims startup; disposal releases the claim and registration', (t) => {

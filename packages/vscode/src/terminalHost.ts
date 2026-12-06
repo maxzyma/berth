@@ -14,7 +14,9 @@ export function currentWorkspaceIdentity() {
 }
 
 export class TerminalHost implements Host {
-  constructor(private readonly ctx: Context, private registration: HostRegistration, private readonly terminalOwner: string) {}
+  constructor(private readonly ctx: Context, private registration: HostRegistration, private readonly terminalOwner: string, private readonly former: readonly string[] = []) {}
+  /** Keys this workspace had before; sessions stamped with them are still its own (spec §6). */
+  formerWorkspaces(): readonly string[] { return this.former; }
   ownerWorkspace(): string | undefined {
     this.syncWorkspace();
     return this.registration.workspace?.key;
@@ -22,7 +24,7 @@ export class TerminalHost implements Host {
   dispose(): void { this.registration.dispose(); }
   private syncWorkspace(): void {
     const identity = currentWorkspaceIdentity();
-    if (identity?.key === this.registration.workspace?.key) return;
+    if (identity?.key === this.registration.workspace?.key && identity?.label === this.registration.workspace?.label) return;
     this.registration.dispose();
     this.registration = new HostRegistration(this.ctx.config.stateDir, vscode.env.appName, identity);
     this.registration.update([...this.pids]);

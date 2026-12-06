@@ -11,7 +11,7 @@ export function showUnsupportedHost(context: vscode.ExtensionContext): void {
   const view = new SessionsView(context.extensionUri, event => {
     if (event.type === 'new' || event.type === 'newIn' || event.type === 'retry') void explain();
   });
-  view.update({ groups: [], unmanaged: [], waiting: 0 });
+  view.update({ pinned: [], groups: [], unmanaged: [], waiting: 0 });
   view.message = message;
   context.subscriptions.push(view, vscode.window.registerWebviewViewProvider(VIEW_ID, view));
   const contributions = context.extension.packageJSON.contributes;

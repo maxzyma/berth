@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+### Workspace folders
+
+- Opening or starting a session in a folder outside the window's workspace adds that folder to the workspace, so its files are in the Explorer beside the session. A window that already has a multi-root workspace gains the folder at once. A single-folder window becomes an untitled multi-root workspace: terminals, editors and unsaved documents stay as they are, but VS Code restarts extensions once, so Berth asks first (*Add*, *Always Add*, *Not Now*). `berth.workspace.addFolders` chooses `ask`, `always` or `never`.
+- Pins, reminders, folder order and restore ownership follow the window into its new workspace, and a workspace keeps them when folders are added later.
+- Berth never removes a folder, never opens another window for this, and adds nothing on its own: only your action on a session does. Remote windows that are not yet multi-root are left as they are, because VS Code reloads them instead.
+
+### Sessions view
+
+- Pinned sessions have their own *Pinned* section above the folders, as Codex keeps pinned chats above its projects. A pinned row names its folder after the session name.
+- With several workspace folders, each has a letter tile and the folders inside it show the same letter and colour, so you can tell which workspace folder a group belongs to wherever you have dragged it. The folder the window was opened on keeps the home mark; other workspace folders have the Explorer's root-folder mark.
+- By default each workspace folder is followed by the folders inside it.
+
 ## 0.4.15
 
 ### iTerm2

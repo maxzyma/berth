@@ -50,8 +50,10 @@ export interface RowView {
   /** Colour goes only to what needs the user; everything else stays grey. */
   attention: Attention;
   unread: boolean;
-  /** Pinned first in its group, outside the Show more limit (spec §6). */
+  /** Listed in the Pinned section instead of its folder (spec §6). */
   pinned?: boolean;
+  /** A pinned row's folder name, shown beside its name (spec §6). */
+  folder?: string;
   /** When a pending reminder falls due, ISO time (spec §6). */
   reminder?: string;
   /** Installed hooks this live session no longer reports through (spec §4.2). */
@@ -62,7 +64,10 @@ export interface RowView {
 }
 
 /** Where a folder sits relative to this window's workspace (spec §6). */
-export type Place = 'workspace' | 'inside' | 'outside';
+export type Place = 'workspace' | 'root' | 'inside' | 'outside';
+
+/** Which workspace folder a group belongs to, drawn as a letter tile (spec §6). */
+export interface Family { letters: string; colour: number; root: boolean; name: string }
 
 /** What needs the user: someone waiting outranks something unread (spec §6). */
 export type Attention = 'waiting' | 'unread' | '';
@@ -71,6 +76,8 @@ export interface GroupView {
   cwd: string;
   label: string;
   place: Place;
+  /** Present only while the window has several workspace folders. */
+  family?: Family;
   branch?: string;
   /** The most urgent of its sessions, shown on the group row when collapsed. */
   attention: Attention;
@@ -78,23 +85,58 @@ export interface GroupView {
   rows: RowView[];
 }
 
-export const PLACE_CODICON: Record<Place, string> = { workspace: 'home', inside: 'file-directory', outside: 'folder-library' };
+export const PLACE_CODICON: Record<Place, string> = { workspace: 'home', root: 'root-folder', inside: 'file-directory', outside: 'folder-library' };
 
 export const PLACE_TEXT: Record<Place, string> = {
   workspace: "This window's workspace folder",
+  root: "Another folder in this window's workspace",
   inside: "Inside this window's workspace",
   outside: "Outside this window's workspace",
 };
 
 const norm = (p: string) => p.replace(/\/+$/, '');
 
+/** The first workspace folder is the one the window was opened on (spec §6). */
 export function placeOf(cwd: string, workspaceFolders: readonly string[]): Place {
   const target = norm(cwd);
-  if (workspaceFolders.some((f) => norm(f) === target)) return 'workspace';
+  const at = workspaceFolders.findIndex((f) => norm(f) === target);
+  if (at >= 0) return at === 0 ? 'workspace' : 'root';
   return workspaceFolders.some((f) => target.startsWith(`${norm(f)}/`)) ? 'inside' : 'outside';
 }
 
-const PLACE_RANK: Record<Place, number> = { workspace: 0, inside: 1, outside: 2 };
+/** Index of the workspace folder a folder is, or lies most closely inside; -1 outside them all. */
+export function familyOf(cwd: string, workspaceFolders: readonly string[]): number {
+  const target = norm(cwd);
+  let best = -1;
+  workspaceFolders.forEach((f, i) => {
+    const base = norm(f);
+    if ((target === base || target.startsWith(`${base}/`)) && (best < 0 || base.length > norm(workspaceFolders[best]).length)) best = i;
+  });
+  return best;
+}
+
+const FAMILY_COLOURS = 6;
+
+/** A letter tile per workspace folder: letters differ even where colours repeat (spec §6). */
+export function familyMarks(workspaceFolders: readonly string[]): { letters: string; colour: number }[] {
+  const names = workspaceFolders.map((f) => Array.from(folderLabel(f)));
+  const show = (chars: string[]) => chars.map((c, i) => (i ? c.toLowerCase() : c.toUpperCase())).join('');
+  const schemes: ((name: string[], index: number) => string)[] = [
+    (n) => show(n.slice(0, 1)), (n) => show(n.slice(0, 2)), (n) => show([n[0], n[n.length - 1]]), (n, i) => `${show(n.slice(0, 1))}${i + 1}`];
+  let letters = names.map((n, i) => schemes[0](n, i));
+  for (const scheme of schemes.slice(1)) {
+    const clash = letters.map((mark, i) => letters.some((other, j) => j !== i && other === mark));
+    if (!clash.some(Boolean)) break;
+    letters = letters.map((mark, i) => (clash[i] ? scheme(names[i], i) : mark));
+  }
+  const used = new Set<number>();
+  return names.map((n, i) => {
+    let colour = n.reduce((sum, c) => (sum * 31 + c.codePointAt(0)!) % 9973, 7) % FAMILY_COLOURS;
+    for (let k = 0; k < FAMILY_COLOURS && used.has(colour); k++) colour = (colour + 1) % FAMILY_COLOURS;
+    used.add(colour);
+    return { letters: letters[i], colour };
+  });
+}
 
 /**
  * Milliseconds before a hover card opens: Berth's own setting when it holds a
@@ -110,9 +152,16 @@ export function folderLabel(cwd: string): string {
   return basename(cwd) || cwd;
 }
 
-/** Default folder order: workspace folder, inside it, outside it, then by path (spec §6). */
-export function compareFolders(a: { cwd: string; place: Place }, b: { cwd: string; place: Place }): number {
-  return PLACE_RANK[a.place] - PLACE_RANK[b.place] || a.cwd.localeCompare(b.cwd);
+/** A folder with what the default order needs. */
+export function placed(cwd: string, workspaceFolders: readonly string[]): { cwd: string; place: Place; family: number } {
+  return { cwd, place: placeOf(cwd, workspaceFolders), family: familyOf(cwd, workspaceFolders) };
+}
+
+/** Default folder order: each workspace folder with the folders inside it, then folders outside, by path (spec §6). */
+export function compareFolders(a: { cwd: string; place: Place; family?: number }, b: { cwd: string; place: Place; family?: number }): number {
+  const family = (f: typeof a) => (f.place === 'outside' ? Infinity : Math.max(f.family ?? 0, 0));
+  const inside = (f: typeof a) => Number(f.place === 'inside');
+  return (family(a) === family(b) ? 0 : family(a) - family(b)) || inside(a) - inside(b) || a.cwd.localeCompare(b.cwd);
 }
 
 /**
@@ -128,6 +177,8 @@ export function orderAgents<T extends { id: string }>(agents: readonly T[], orde
 }
 
 export interface TreeView {
+  /** Pinned sessions, above the folders and out of their lists (spec §6). */
+  pinned: RowView[];
   groups: GroupView[];
   unmanaged: RowView[];
   waiting: number;
@@ -365,6 +416,7 @@ export function compareRecent(a: SessionRow, b: SessionRow): number {
 export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
   const groups = new Map<string, RowView[]>();
   const unmanaged: RowView[] = [];
+  const pinnedRows: RowView[] = [];
   const pinned = input.pinned ?? new Set<string>();
   const view = (row: SessionRow): RowView => {
     const shown = { ...rowView(row, input), pinned: pinned.has(row.name) };
@@ -379,8 +431,11 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
       hover: [...pinnedView.hover, { icon: 'clock', text: `Reminder at ${at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` }],
     };
   };
-  const byActivity = [...rows].sort((a, b) => Number(pinned.has(b.name)) - Number(pinned.has(a.name)) || compareRecent(a, b));
-  for (const row of byActivity) {
+  for (const row of [...rows].sort(compareRecent)) {
+    if (pinned.has(row.name)) {
+      pinnedRows.push({ ...view(row), ...(row.managed ? { folder: folderLabel(row.cwd) } : {}) });
+      continue;
+    }
     if (!row.managed) {
       unmanaged.push(view(row));
       continue;
@@ -392,27 +447,37 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
   const folders = input.workspaceFolders ?? [];
   // With no workspace folder there is no place to tell: every group shows as a plain folder (spec §6).
   const place = (cwd: string): Place => folders.length ? placeOf(cwd, folders) : 'inside';
+  const marks = folders.length > 1 ? familyMarks(folders) : [];
+  const family = (cwd: string): Family | undefined => {
+    const at = familyOf(cwd, folders);
+    return marks[at] && { ...marks[at], root: place(cwd) !== 'inside', name: folderLabel(folders[at]) };
+  };
+  const placeText = (cwd: string) => (place(cwd) === 'inside' && family(cwd) ? `Inside workspace folder ${family(cwd)!.name}` : PLACE_TEXT[place(cwd)]);
   const ordered = [...groups.entries()]
     .map(([cwd, list]) => ({
       cwd,
       label: folderLabel(cwd),
       place: place(cwd),
+      order: familyOf(cwd, folders),
+      ...(family(cwd) ? { family: family(cwd) } : {}),
       branch: input.branch(cwd),
       hover: [
         { icon: '', text: folderLabel(cwd), copyValue: folderLabel(cwd), copyLabel: 'folder name', kind: 'title' as const },
         { icon: 'folder', text: shortPath(cwd, folders, input.home), full: cwd, copyValue: cwd, copyLabel: 'folder path', kind: 'path' as const },
         ...(input.branch(cwd) ? [{ icon: 'git-branch', text: `Current worktree branch: ${input.branch(cwd)}`, copyValue: input.branch(cwd), copyLabel: 'branch' }] : []),
-        ...(folders.length ? [{ icon: PLACE_CODICON[place(cwd)], text: PLACE_TEXT[place(cwd)] }] : []),
+        ...(folders.length ? [{ icon: PLACE_CODICON[place(cwd)], text: placeText(cwd) }] : []),
       ],
       attention: (list.some((r) => r.attention === 'waiting') ? 'waiting' : list.some((r) => r.attention === 'unread') ? 'unread' : '') as Attention,
       rows: list,
     }))
-    .sort(compareFolders);
-  const placed = applyGroupOrder(ordered, input.groupOrder ?? []);
+    .sort((a, b) => compareFolders({ ...a, family: a.order }, { ...b, family: b.order }))
+    .map(({ order: _order, ...group }) => group);
+  const arranged = applyGroupOrder(ordered, input.groupOrder ?? []);
   const own = (group: { place: Place }) => group.place === 'workspace';
   return {
+    pinned: pinnedRows,
     // This window's folder leads whatever order is saved (spec §6).
-    groups: [...placed.filter(own), ...placed.filter((group) => !own(group))],
+    groups: [...arranged.filter(own), ...arranged.filter((group) => !own(group))],
     unmanaged,
     waiting: rows.filter((r) => r.live && r.state === 'waiting').length,
   };

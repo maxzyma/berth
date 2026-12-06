@@ -64,7 +64,7 @@ function documentHtml(theme) {
     'list-hoverBackground': selected, 'list-activeSelectionBackground': '#04395e',
     'list-activeSelectionForeground': '#ffffff', 'list-inactiveSelectionBackground': selected,
     'list-focusOutline': '#0078d4', focusBorder: '#0078d4', 'list-warningForeground': (theme === 'light' || theme === 'hclight') ? '#855f00' : '#cca700',
-    'charts-blue': '#3794ff', descriptionForeground: muted, disabledForeground: muted,
+    'charts-blue': '#3794ff', 'charts-yellow': '#cca700', 'charts-green': '#89d185', 'charts-purple': '#b180d7', 'charts-orange': '#d18616', 'charts-red': '#f14c4c', descriptionForeground: muted, disabledForeground: muted,
     'editorHoverWidget-background': hover, 'editorHoverWidget-foreground': foreground,
     'editorHoverWidget-border': border, 'widget-shadow': shadow, 'tree-indentGuidesStroke': border,
     'textBlockQuote-background': background, 'textBlockQuote-border': border, 'toolbar-hoverBackground': selected,

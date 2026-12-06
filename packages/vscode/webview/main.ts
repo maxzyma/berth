@@ -27,7 +27,10 @@ interface SavedState {
 
 const vscode = acquireVsCodeApi();
 const OTHER = '\u0000other';
-const PLACE_ICON = { workspace: 'home', inside: 'file-directory', outside: 'folder-library' } as const;
+const PINNED = '\u0000pinned';
+const PLACE_ICON = { workspace: 'home', root: 'root-folder', inside: 'file-directory', outside: 'folder-library' } as const;
+/** Theme colours a workspace folder's letter tile may take (spec §6). */
+const FAMILY_COLOURS = ['blue', 'yellow', 'green', 'purple', 'orange', 'red'];
 const STATE_WORDS: Record<RowView['icon'], string> = {
   working: 'working',
   waiting: 'waiting for you',
@@ -41,7 +44,7 @@ const STATE_WORDS: Record<RowView['icon'], string> = {
 type Item = { id: string; kind: 'group'; group: GroupView | Other }
   | { id: string; kind: 'card'; row: RowView; level: number; group?: string }
   | { id: string; kind: 'more'; key: string; level: number; group?: string; attention: RowView['attention'] };
-type Other = { cwd: string; label: string; rows: RowView[]; other: true };
+type Other = { cwd: string; label: string; rows: RowView[]; other: true; icon?: string };
 
 /** Details follow keyboard focus only; focus left by a mouse click opens nothing (spec §6). */
 
@@ -98,7 +101,7 @@ class BerthSessions extends LitElement {
       this.hover.dismiss();
     } else if (message.type === 'model') {
       const first = !this.model;
-      const rows = (tree: TreeView) => [...tree.groups.flatMap(group => group.rows), ...tree.unmanaged];
+      const rows = (tree: TreeView) => [...tree.pinned, ...tree.groups.flatMap(group => group.rows), ...tree.unmanaged];
       const previousActive = this.model && rows(this.model.tree).find(row => row.active)?.name;
       const nextRows = rows(message.model);
       const active = nextRows.find(row => row.active)?.name;
@@ -149,6 +152,12 @@ class BerthSessions extends LitElement {
     const out: Item[] = [];
     const groups: (GroupView | Other)[] = flatten ? [] : [...tree.groups];
     if (flatten) this.limited(out, TOP, tree.groups[0].rows, 1);
+    if (tree.pinned.length) {
+      // Pinned sessions sit above the folders, all of them shown (spec §6).
+      const group: Other = { cwd: PINNED, label: 'Pinned', rows: tree.pinned, other: true, icon: 'pinned' };
+      out.push({ id: `g:${PINNED}`, kind: 'group', group });
+      if (!this.collapsed.has(PINNED)) for (const row of tree.pinned) out.push({ id: `s:${row.name}`, kind: 'card', row, level: 2, group: PINNED });
+    }
     if (tree.unmanaged.length) groups.push({ cwd: OTHER, label: 'Other tmux sessions', rows: tree.unmanaged, other: true });
     for (const group of groups) {
       out.push({ id: `g:${group.cwd}`, kind: 'group', group });
@@ -159,9 +168,7 @@ class BerthSessions extends LitElement {
 
   /** A group's first rows, then Show more carrying any hidden waiting or unread mark. */
   private limited(out: Item[], key: string, rows: RowView[], level: number, group?: string): void {
-    // Pinned rows lead the list and do not count toward the limit (spec §6).
-    const pinned = rows.filter((row) => row.pinned).length;
-    const limit = pinned + (this.shown.get(key) ?? FIRST_ROWS);
+    const limit = this.shown.get(key) ?? FIRST_ROWS;
     for (const row of rows.slice(0, limit)) out.push({ id: `s:${row.name}`, kind: 'card', row, level, group });
     const hidden = rows.slice(limit);
     if (!hidden.length) return;
@@ -218,9 +225,11 @@ class BerthSessions extends LitElement {
     const other = 'other' in group;
     const attention = !open && !other ? group.attention : '';
     const context: MenuContext = other ? {} : { webviewSection: 'group', groupCwd: group.cwd };
-    const icon = other ? 'terminal' : PLACE_ICON[group.place];
+    const icon = other ? group.icon ?? 'terminal' : PLACE_ICON[group.place];
+    const family = other ? undefined : group.family;
     return html`<div
-      class="row group ${other ? '' : group.place} ${attention ? `attention-${attention}` : ''} ${dropMark}"
+      class="row group ${other ? '' : group.place} ${family ? 'family' : ''} ${attention ? `attention-${attention}` : ''} ${dropMark}"
+      style=${family ? `--family: var(--vscode-charts-${FAMILY_COLOURS[family.colour % FAMILY_COLOURS.length]})` : ''}
       id=${`g:${group.cwd}`}
       draggable=${other ? 'false' : 'true'}
       @dragstart=${(e: DragEvent) => {
@@ -247,7 +256,8 @@ class BerthSessions extends LitElement {
       @mouseleave=${(e: MouseEvent) => this.hover.leave(e.currentTarget as HTMLElement)}
     >
       <span class="twistie codicon codicon-chevron-${open ? 'down' : 'right'}"></span>
-      <span class="icon codicon codicon-${icon}"></span>
+      ${family && !family.root ? nothing : html`<span class="icon codicon codicon-${icon}"></span>`}
+      ${family ? html`<span class="family-tile ${family.root ? 'root' : ''}" aria-hidden="true">${family.letters}</span>` : nothing}
       <span class="name">${group.label}</span>
       ${'branch' in group && group.branch ? html`<span class="group-branch" role="img" aria-label=${`Current worktree branch: ${group.branch}`}>
         <i class="codicon codicon-git-branch" aria-hidden="true"></i><span class="branch-name">${group.branch}</span>
@@ -271,7 +281,7 @@ class BerthSessions extends LitElement {
   private card(row: RowView, level: number, focused: boolean, dropMark: string): TemplateResult {
     const context: MenuContext = { webviewSection: 'session', session: row.name, berthItem: row.contextValue };
     const selected = this.selectedSession === row.name;
-    const words = [row.name, row.pinned ? 'pinned' : '', row.reminder ? 'reminder pending' : '', row.hooksSilent ? 'hooks not reporting' : '', row.sharedWith?.length ? 'agent conversation shared' : '', row.hover.find(line => line.kind === 'title')?.sub, row.agent ? `${STATE_WORDS[row.icon]}` : STATE_WORDS.unmanaged, row.subtitle, row.details, row.active ? 'Active terminal' : ''].filter(Boolean).join(', ');
+    const words = [row.name, row.pinned ? 'pinned' : '', row.folder ? `in ${row.folder}` : '', row.reminder ? 'reminder pending' : '', row.hooksSilent ? 'hooks not reporting' : '', row.sharedWith?.length ? 'agent conversation shared' : '', row.hover.find(line => line.kind === 'title')?.sub, row.agent ? `${STATE_WORDS[row.icon]}` : STATE_WORDS.unmanaged, row.subtitle, row.details, row.active ? 'Active terminal' : ''].filter(Boolean).join(', ');
     return html`<div
       class="row card ${dropMark} level-${level} state-${row.icon} ${row.attention ? `attention-${row.attention}` : ''} ${selected ? 'selected' : ''} ${row.active ? 'terminal-active' : ''}"
       id=${`s:${row.name}`}
@@ -293,8 +303,8 @@ class BerthSessions extends LitElement {
       <div class="line title">
         ${agentIcon(row.agent, this.settings?.agentIcons)}
         <span class="name">${row.label}</span>
+        ${row.folder ? html`<span class="folder">${row.folder}</span>` : nothing}
         <span class="activity-slot">${row.badge ? html`<span class="badge" role="img" aria-label=${STATE_WORDS[row.icon]}>${row.icon === 'working' ? codicon(WORKING_ICON) : row.attention === 'unread' ? codicon('pass-filled') : row.badge}</span>` : nothing}</span>
-        ${row.pinned ? html`<span class="pin-mark codicon codicon-pinned" role="img" aria-label="Pinned"></span>` : nothing}
         ${row.reminder ? html`<span class="pin-mark codicon codicon-clock" role="img" aria-label="Reminder pending"></span>` : nothing}
         ${row.hooksSilent || row.sharedWith?.length ? html`<span class="warn-mark codicon codicon-warning" role="img" aria-label=${[
           row.hooksSilent ? "This session's hooks are not reporting" : '',
@@ -355,7 +365,7 @@ class BerthSessions extends LitElement {
     const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('.row');
     const item = row && items.find((i) => i.id === row.id);
     const cwd = item?.kind === 'group' ? item.group.cwd : item?.group;
-    if (!row || !cwd || cwd === OTHER || cwd === this.dragging) { this.drop = undefined; return; }
+    if (!row || !cwd || cwd === OTHER || cwd === PINNED || cwd === this.dragging) { this.drop = undefined; return; }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     const box = row.getBoundingClientRect();

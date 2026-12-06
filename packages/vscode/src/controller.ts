@@ -69,6 +69,7 @@ export interface Host {
   /** This window's workspace folders. */
   workspaceFolders?(): string[];
   ownerWorkspace?(): string | undefined;
+  formerWorkspaces?(): readonly string[];
   claimStartup?(): boolean;
 }
 
@@ -173,9 +174,14 @@ export class Controller {
     const ownerWorkspace = this.host.ownerWorkspace?.();
     if (!ownerWorkspace || !this.host.claimStartup?.()) return undefined;
     // Background work: a busy state (terminals reattaching after a reload) waits and retries.
+    // A workspace keeps the sessions stamped with a key it had before (spec §6).
+    const former = this.host.formerWorkspaces?.() ?? [];
     for (let attempt = 1; ; attempt++) {
       try {
-        ensure(this.ctx, { origin: 'vscode', ownerWorkspace, lockTimeoutMs: LOCK_WAIT_MS });
+        for (const key of [ownerWorkspace, ...former]) ensure(this.ctx, { origin: 'vscode', ownerWorkspace: key, lockTimeoutMs: LOCK_WAIT_MS });
+        for (const row of former.length ? list(this.ctx) : []) {
+          if (row.live && row.managed && row.origin === 'vscode' && former.includes(row.ownerWorkspace ?? '')) stamp(this.ctx, row.name, { ownerWorkspace });
+        }
         break;
       } catch (error) {
         if (!(error instanceof StateBusyError) || attempt >= STARTUP_ATTEMPTS) throw error;

@@ -494,16 +494,37 @@ test('V16 rows list the most recently active first: the last recorded message, t
   assert.equal(nextAttention(waiting, new Set()), 'job-13', 'attention navigation follows the same order');
 });
 
-test('V16 pinned sessions lead their group, carry a pin mark and the Unpin menu', () => {
+test('V16 pinned sessions form their own section above the folders, name their folder and carry the Unpin menu', () => {
   const at = (minutes: number) => new Date(Date.UTC(2026, 10, 17, 12, minutes)).toISOString();
   const row = (name: string, minutes: number) => ({ name, managed: true, agent: 'claude', cwd: '/p', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, lastActivity: at(minutes) });
   const rows = [row('fresh', 9), row('old-pin', 1), row('newer-pin', 3), row('mid', 5)];
   const tree = buildTree(rows, { here: new Set(), unread: new Set(), branch: () => '', pinned: new Set(['old-pin', 'newer-pin']) });
-  const views = tree.groups[0].rows;
-  assert.deepEqual(views.map((r) => r.name), ['newer-pin', 'old-pin', 'fresh', 'mid']);
-  assert.deepEqual(views.map((r) => r.pinned), [true, true, false, false]);
-  assert.match(views[0].contextValue, / pinned\b/);
-  assert.doesNotMatch(views[2].contextValue, / pinned\b/);
+  assert.deepEqual(tree.pinned.map((r) => r.name), ['newer-pin', 'old-pin'], 'most recent first');
+  assert.deepEqual(tree.pinned.map((r) => r.folder), ['p', 'p'], 'a pinned row names its folder');
+  assert.deepEqual(tree.groups[0].rows.map((r) => r.name), ['fresh', 'mid'], 'pinned sessions leave their folder list');
+  assert.match(tree.pinned[0].contextValue, / pinned\b/);
+  assert.doesNotMatch(tree.groups[0].rows[0].contextValue, / pinned\b/);
+  const all = buildTree(rows, { here: new Set(), unread: new Set(), branch: () => '', pinned: new Set(rows.map((r) => r.name)) });
+  assert.deepEqual(all.groups, [], 'a folder whose sessions are all pinned has no group');
+});
+
+test('V17 several workspace folders: the first is home, each family shares a letter tile, families list together', () => {
+  const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const });
+  const rows = [row('a', '/w/app'), row('b', '/w/app/api'), row('c', '/w/art'), row('d', '/w/art/img'), row('e', '/w/tools'), row('f', '/elsewhere')];
+  const input = { here: new Set<string>(), unread: new Set<string>(), branch: () => '' };
+  const tree = buildTree(rows, { ...input, workspaceFolders: ['/w/app', '/w/art', '/w/tools'] });
+  assert.deepEqual(tree.groups.map((g) => [g.cwd, g.place]), [
+    ['/w/app', 'workspace'], ['/w/app/api', 'inside'], ['/w/art', 'root'], ['/w/art/img', 'inside'], ['/w/tools', 'root'], ['/elsewhere', 'outside']]);
+  const family = (cwd: string) => tree.groups.find((g) => g.cwd === cwd)!.family;
+  assert.deepEqual([family('/w/app')!.letters, family('/w/art')!.letters, family('/w/tools')!.letters], ['Ap', 'Ar', 'T'], 'a shared first letter takes two');
+  assert.deepEqual({ ...family('/w/art/img'), root: undefined }, { ...family('/w/art'), root: undefined }, 'a folder inside shares its workspace folder\'s tile');
+  assert.equal(family('/w/art/img')!.root, false);
+  assert.equal(family('/w/art')!.root, true);
+  assert.equal(new Set(['/w/app', '/w/art', '/w/tools'].map((cwd) => family(cwd)!.colour)).size, 3, 'colours differ while the palette lasts');
+  assert.equal(family('/elsewhere'), undefined);
+  assert.match(tree.groups[3].hover.map((line) => line.text).join('\n'), /Inside workspace folder art/);
+  const one = buildTree(rows, { ...input, workspaceFolders: ['/w/app'] });
+  assert.ok(one.groups.every((g) => !g.family), 'one workspace folder needs no tiles');
 });
 
 test('V16 pins persist through the host and follow a rename; Mark as Unread returns a session to attention', async (t) => {
@@ -514,7 +535,7 @@ test('V16 pins persist through the host and follow a rename; Mark as Unread retu
   controller.refresh();
   controller.pin('keep');
   assert.deepEqual([...host.pins], ['keep']);
-  assert.equal(controller.tree().groups[0].rows[0].name, 'keep');
+  assert.deepEqual(controller.tree().pinned.map((r) => r.name), ['keep']);
   await controller.rename('keep', 'kept');
   assert.deepEqual([...host.pins], ['kept']);
   controller.unpin('kept');
@@ -709,6 +730,15 @@ test('Search choices preserve exact identity and natural order at 5, 20 and 100 
       assert.ok(choice.description.includes(source.live ? 'Running' : 'Stopped'));
     }
   }
+});
+
+test('Startup keeps the sessions stamped with a key this workspace had before, and moves them to its key', async (t) => {
+  const { sb, host, controller } = setup(t);
+  sb.cli('new', 'shell', '--cwd', sb.makeDir('earlier'), '--origin', 'vscode', '--name', 'earlier');
+  sb.cli('stamp', '--session', 'earlier', 'ownerWorkspace=former-key');
+  (host as Host).formerWorkspaces = () => ['former-key'];
+  assert.equal(await controller.startup(), 'earlier');
+  assert.equal(sb.ctx().tmux.listSessions().find((row) => row.name === 'earlier')?.meta.ownerWorkspace, 'test-workspace');
 });
 
 test('Startup does not adopt legacy or another workspace ownership', async (t) => {

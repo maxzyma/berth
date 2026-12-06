@@ -96,7 +96,7 @@ export class SessionsView implements vscode.WebviewViewProvider, vscode.Disposab
 
   private push(): void {
     if (!this.model || !this.view) return;
-    const only = this.model.groups.length === 1 && this.model.groups[0].place === 'workspace';
+    const only = this.model.groups.length === 1 && this.model.groups[0].place === 'workspace' && !this.model.pinned.length;
     const message: ToView = { type: 'model', model: this.model, flatten: only };
     const text = JSON.stringify(message);
     if (text === this.sent) return;

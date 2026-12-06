@@ -11,10 +11,18 @@ export interface HostRecord {
   workspace?: WorkspaceIdentity; terminalPids: number[];
 }
 
+const workspaceKey = (workspaceFile: string, roots: readonly string[]) => createHash('sha256').update(JSON.stringify([workspaceFile, roots])).digest('hex');
+
+/** A workspace file identifies its window whatever folders it lists; without one the folders do (spec §6). */
 export function workspaceIdentity(folders: readonly string[], workspaceFile = '', label = ''): WorkspaceIdentity | undefined {
   if (!folders.length && !workspaceFile) return undefined;
   const roots = [...new Set(folders)].sort();
-  return { key: createHash('sha256').update(JSON.stringify([workspaceFile, roots])).digest('hex'), label: label || roots.join(', ') || workspaceFile };
+  return { key: workspaceKey(workspaceFile, workspaceFile ? [] : roots), label: label || roots.join(', ') || workspaceFile };
+}
+
+/** The key releases before 0.5 stamped: a workspace file together with its folders. */
+export function legacyWorkspaceKey(folders: readonly string[], workspaceFile = ''): string | undefined {
+  return folders.length || workspaceFile ? workspaceKey(workspaceFile, [...new Set(folders)].sort()) : undefined;
 }
 
 function read(file: string): HostRecord | undefined {

@@ -12,7 +12,7 @@ test('whole journey: list, empty entry, recovery and stopped session', async ({ 
   const frame = page.frameLocator('iframe');
   await expect(frame.getByRole('tree')).toBeVisible();
   await page.locator('iframe').screenshot({ path: info.outputPath('01-list.png') });
-  await frame.locator('body').evaluate(() => window.sendModel({ groups: [], unmanaged: [], waiting: 0 }, false));
+  await frame.locator('body').evaluate(() => window.sendModel({ pinned: [], groups: [], unmanaged: [], waiting: 0 }, false));
   const start = frame.getByRole('button', { name: 'New Session' });
   await expect(start).toBeVisible();
   await start.focus();

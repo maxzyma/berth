@@ -1239,15 +1239,18 @@ name/title/task text is suppressed. Cards use at most
     session keeps its time. A session without a recorded message, such as one
     without hooks or a restorable stopped session, follows the others.
     Ties use natural name order: `job`, `job-2`, `job-3`, `job-10`, `job-13`.
-    *Pin* keeps a session first in its group, most recent first among pinned
-    ones, and outside the Show more limit; a small pin mark shows it and *Unpin*
-    returns it to the activity order. Pins are saved per workspace, follow a
+    *Pin* moves a session to a *Pinned* section above the folders, as Codex
+    keeps pinned chats above its projects: most recent first and with no Show
+    more limit. It leaves its folder's list, so its first line names the
+    folder in muted text after the session name, and the name gives way first
+    when the row is narrow. *Unpin* returns it. The section is absent while
+    nothing is pinned. Pins are saved per workspace, follow a
     rename, and are a view preference, not session metadata.
     Rows move as activity changes; selection and keyboard focus follow the
     session, not the position. Attention navigation uses the same ordering
     within each priority (waiting first, then unread).
   - **Show more.** Each folder, the flattened top level and the unmanaged group
-    show their pinned sessions and the five most recent others. A *Show more* row below them reveals
+    show their five most recent sessions. A *Show more* row below them reveals
     ten more per activation, by click or Enter, until every session shows; it
     carries the waiting or unread marker when a hidden session has one.
     Collapsing a folder and expanding it again returns it to five; the expanded
@@ -1279,9 +1282,24 @@ name/title/task text is suppressed. Cards use at most
     rename, fire on the next activation when they fell due while the editor was
     closed, and are dropped when the session is no longer listed.
   - **Groups.** A group header shows the folder's name with an icon for its
-    place: this window's workspace folder (a home mark, unlike the two folder
-    marks), inside it, or outside it (the words are in its hover), ordered in
-    that order by default. A window that has opened no folder has no workspace
+    place (the words are in its hover). The window's first workspace folder,
+    the one it was opened on, has a home mark; another workspace folder has
+    the root-folder mark the Explorer gives it; a folder inside a workspace
+    folder has the folder mark; a folder outside the workspace has its own
+    mark, because its files are not in this window until the user adds it
+    (see *Workspace folders*). An icon says what kind of folder a group is,
+    not whose child it is, and groups can be dragged apart, so position does
+    not say it either. When the window has several workspace folders, each
+    gets a letter tile beside its mark: the first letter of its name on a
+    colour taken from its name, filled. A folder inside one shows the same
+    letter and colour as an outlined tile in place of the folder mark, so a
+    family reads at a glance wherever its groups sit. Workspace folders that
+    share a first letter use two letters, so colour is never the only
+    difference. The hover names the workspace folder. A window with one
+    workspace folder shows no tiles. The default
+    order is the first workspace folder and the folders inside it, each other
+    workspace folder in the workspace's order with the folders inside it, then
+    folders outside. A window that has opened no folder has no workspace
     folder: no group leads, none is dimmed, all show the plain folder mark and
     the hover names no place, so the list does not move when
     another session is shown.
@@ -1499,9 +1517,9 @@ name/title/task text is suppressed. Cards use at most
   transaction across multiple configuration files or external editors.
 - **Projects.** A project in the sessions view is a folder that has sessions;
   starting a session in a folder creates its group. A window works in a
-  workspace, so each group shows where its folder sits: the workspace folder
-  itself, inside it, or outside it — by icon and colour (the row is too narrow
-  for words; the tooltip says it), in that order. When the only group is the
+  workspace, so each group shows by its icon whether its folder is the one
+  the window was opened on, another folder in the workspace, or outside it
+  (the row is too narrow for words; the tooltip says it), in that order. When the only group is the
   workspace folder its sessions sit at the top level and the view's title
   shows the folder: a side bar is narrow, and every tree level costs
   indentation the extension cannot reduce (it follows `workbench.tree.indent`,
@@ -1511,6 +1529,36 @@ name/title/task text is suppressed. Cards use at most
   exists; *New Agent Session in Folder…* always asks (workspace folders,
   existing groups, or any folder); a group's *New Session Here* uses that
   group's folder.
+- **Workspace folders.** A window is one workbench: the folders whose sessions
+  the user works on belong in its workspace, so their files are in the Explorer
+  beside their sessions. Berth adds a folder to the window's workspace only as
+  the result of the user's action on a session — opening a session whose folder
+  is outside the workspace, or starting one in such a folder — never from
+  discovery. It never removes a folder and never opens another window for this.
+  - A window that already has a multi-root workspace gains the folder at once.
+    VS Code adds it without restarting extensions; nothing else in the window
+    changes.
+  - A window on a single folder, or on none, first becomes an untitled
+    multi-root workspace. Its terminals, editor tabs, layout and unsaved
+    documents stay as they are, but VS Code restarts extensions, which
+    interrupts what they were doing and starts their per-workspace state
+    afresh. So Berth asks before doing this, naming that cost: *Add*,
+    *Always Add* or *Not Now* (`berth.workspace.addFolders`: `ask` by default,
+    `always`, `never`). Berth carries its own per-workspace state into the new
+    workspace — pins, reminders, group order, restore ownership and the
+    terminal owner marker — so the list is unchanged and its terminals remain
+    its own.
+  - Berth uses the editor's workspace API and keeps no workspace file of its
+    own: reopening the window on a file closes its terminals and editor tabs
+    and drops its unsaved documents from view. VS Code keeps an untitled
+    workspace through a quit and asks to save it when its window closes; if it
+    is discarded, the folder opens as it did before, with its former state. A
+    user who saves it owns that file, and Berth adds folders to it the same way.
+  - *Not Now*, `never`, a remote window that is not yet a multi-root workspace
+    (VS Code reloads it instead), and an editor that refuses the change all
+    open or start the session as before, its group marked outside.
+  An added folder's group takes the root-folder mark; the home mark stays
+  with the folder the window was opened on.
   Editor terminal creation has one Berth toolbar entry, ordered before the
   native plus. Its two-item menu offers New Berth Session and New Berth Session
   in Folder, using the same creation commands as the sidebar. The toolbar mark
@@ -1558,8 +1606,11 @@ name/title/task text is suppressed. Cards use at most
   before updating host references and unread keys. Snapshot failure rolls the
   tmux name back and reports failure. A collision leaves both sessions intact.
 - **Startup.** Restore ownership records the verified workspace identity at
-  successful attachment. A workspace key derives from its registered folder
-  URIs and workspace-file URI, never from the session cwd or folder basename.
+  successful attachment. A workspace key derives from the workspace-file URI
+  when the window has one, else from its folder URIs, never from the session
+  cwd or folder basename: adding a folder to a multi-root workspace keeps the
+  key. Sessions stamped with the earlier key, which also covered the folders of
+  a workspace file, are re-stamped by the window that owns them.
   Only sessions owned by that workspace are rebuilt automatically. Legacy
   host-only records and empty windows stay listed for explicit opening.
   One live window holds the startup claim for a workspace; duplicate windows
@@ -2023,6 +2074,14 @@ These are delivery areas; current acceptance and gaps are tracked in the
   and tmux drops the `blocked` reason. Evaluate when a tmux release ships it:
   compare `pane_program_state` with hook-written `@berth_state` on live agents
   before any use.
+- Workspace folders (§6), not yet measured: remote windows, and what VS Code
+  keeps when the user saves an untitled workspace to a file.
+- VS Code is adding an Agents mode in which the window's folders follow the
+  focused session and extensions cannot change them
+  ([pull request 350653](https://github.com/microsoft/vscode/pull/350653),
+  merged 2026-11-27; read 2026-12-06). Whether Berth sessions can be that
+  focused session, and whether adding folders is still wanted once the editor
+  switches them itself, is decided when a release ships it.
 
 
 ## 13. Product completion contract

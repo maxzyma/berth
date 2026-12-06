@@ -212,6 +212,42 @@ body[data-guides='onHover'] .list:hover .card.level-2::before {
   color: var(--vscode-disabledForeground);
 }
 
+/* Several workspace folders: a letter tile says which one a group belongs to (spec §6). */
+.group.family .icon { color: var(--family); }
+
+.family-tile {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  border: 1.5px solid var(--family);
+  border-radius: 4px;
+  color: var(--family);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.family-tile.root {
+  background: var(--family);
+  color: var(--vscode-sideBar-background);
+}
+
+/* A pinned row names its folder; the session name gives way first (spec §6). */
+.card .folder {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--vscode-descriptionForeground);
+}
+
+.card .folder + .activity-slot { margin-left: auto; }
+.card .name:has(+ .folder) { flex: 0 10 auto; }
+
 /* State: colour only for what needs the user (spec §6). */
 .badge {
   flex: none;

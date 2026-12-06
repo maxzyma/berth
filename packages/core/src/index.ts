@@ -19,7 +19,7 @@ export { toolsFor, resolveBinary } from './tools.js';
 
 export { connections, detachTerminalClients, handoffTerminalClients, waitForAttachment, processAncestry, sessionForTerminal, type ConnectionInfo } from './tmux/connections.js';
 
-export { HostRegistration, workspaceIdentity, registeredHosts, type WorkspaceIdentity } from './registry/hosts.js';
+export { HostRegistration, workspaceIdentity, legacyWorkspaceKey, registeredHosts, type WorkspaceIdentity } from './registry/hosts.js';
 
 export { captureProfile, profileAtRoot, profileEnvironment, profileKey, profileRoot, readProfile, type AgentProfile } from './agents/profile.js';
 

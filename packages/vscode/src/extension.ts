@@ -1,7 +1,7 @@
 /** Berth for VS Code: glue between the editor API and the controller (spec §6). */
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
-import { executionHostSupported } from '@berthdev/berth';
+import { executionHostSupported, legacyWorkspaceKey } from '@berthdev/berth';
 import { hookInstallNotice, hookStatus, hookTarget, limitSynchronousLockWait, renameCommand, versionInspector, ADAPTERS, shellSplit, captureProfile, profileAtRoot, profileEnvironment, type AgentProfile, HostRegistration, createContext, type SessionRow } from '@berthdev/berth';
 import { createSessionFollower } from './sessionFollow.js';
 import { EnvironmentSetup } from './environmentSetup.js';
@@ -14,7 +14,7 @@ import { usePreparedLayout, finishPreparedLayout } from './profileSetup.js';
 import { recoveryCheckItems } from './recoveryCheck.js';
 import { LayoutStore } from './layoutStore.js';
 import { Controller } from './controller.js';
-import { compareFolders, folderLabel, sessionChoices, defaultFolder, explorerTarget, launcherPicksAgent, orderAgents, placeOf, sessionNameProblem, type Place } from './model.js';
+import { compareFolders, folderLabel, sessionChoices, defaultFolder, explorerTarget, launcherPicksAgent, orderAgents, placed, familyOf, sessionNameProblem, type Place } from './model.js';
 import { applyGroupOrder, moveGroup, savedGroupOrder, shiftGroup } from './groupOrder.js';
 import { reminderChoices } from './reminders.js';
 import type { MenuContext } from './view/protocol.js';
@@ -23,9 +23,11 @@ import { hookRuntimePath, installBundledHooks, prepareHookRuntime } from './hook
 import { TmuxHooks } from './tmuxHooks.js';
 import { Iterm2Integration } from './iterm2Integration.js';
 import { SETUP_DECLINED, SetupReminder } from './setupReminder.js';
+import { HANDOFF, WORKSPACE_KEY, FORMER_KEYS, addDecision, formerKeys, handoffArrived, type Handoff } from './workspaceFolders.js';
 import { TerminalHost, currentWorkspaceIdentity } from './terminalHost.js';
 
 const REFRESH_MS = 2000;
+const TERMINAL_OWNER = 'berth.terminalOwner';
 const GROUP_ORDER = 'berth.groupOrder';
 const PINNED = 'berth.pinnedSessions';
 const REMINDERS = 'berth.reminders';
@@ -37,6 +39,7 @@ const APPLIED_LAYOUT = 'berth.appliedLayoutVersion';
 /** A folder's place in the folder picker, by icon and colour (spec §6). */
 const PLACE_ICONS: Record<Place, vscode.ThemeIcon> = {
   workspace: new vscode.ThemeIcon('home', new vscode.ThemeColor('charts.blue')),
+  root: new vscode.ThemeIcon('root-folder'),
   inside: new vscode.ThemeIcon('file-directory'),
   outside: new vscode.ThemeIcon('folder-library', new vscode.ThemeColor('disabledForeground')),
 };
@@ -62,11 +65,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
   const socket = vscode.workspace.getConfiguration('berth').get<string>('tmuxSocket', '');
   const ctx = createContext({ ...process.env, ...(socket ? { BERTH_TMUX_SOCKET: socket } : {}) });
-  const registration = new HostRegistration(ctx.config.stateDir, vscode.env.appName, currentWorkspaceIdentity());
+  const identity = currentWorkspaceIdentity();
+  const registration = new HostRegistration(ctx.config.stateDir, vscode.env.appName, identity);
   registration.update([]);
-  const terminalOwner = context.workspaceState.get<string>('berth.terminalOwner') || randomUUID();
-  await context.workspaceState.update('berth.terminalOwner', terminalOwner);
-  const host = new TerminalHost(ctx, registration, terminalOwner);
+  const folderUris = () => (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.toString());
+  // The window just became a multi-root workspace at Berth's request: its state follows it (spec §6).
+  const handoff = context.globalState.get<Handoff>(HANDOFF);
+  const arrived = handoffArrived(handoff, folderUris(), !!vscode.workspace.workspaceFile, Date.now());
+  if (arrived) for (const [key, value] of Object.entries(handoff.state)) await context.workspaceState.update(key, value);
+  if (handoff) await context.globalState.update(HANDOFF, undefined);
+  const former = formerKeys(identity?.key, context.workspaceState.get<string>(WORKSPACE_KEY),
+    legacyWorkspaceKey(folderUris(), vscode.workspace.workspaceFile?.toString()),
+    context.workspaceState.get<string[]>(FORMER_KEYS, []), arrived ? handoff.from : undefined);
+  await context.workspaceState.update(FORMER_KEYS, former);
+  await context.workspaceState.update(WORKSPACE_KEY, identity?.key);
+  const terminalOwner = context.workspaceState.get<string>(TERMINAL_OWNER) || randomUUID();
+  await context.workspaceState.update(TERMINAL_OWNER, terminalOwner);
+  const host = new TerminalHost(ctx, registration, terminalOwner, former);
   context.subscriptions.push(host);
   const controller = new Controller(ctx, host, options => createSession(context.asAbsolutePath('dist/cli.mjs'), ctx.env, options),
     (from, to) => renameSession(context.asAbsolutePath('dist/cli.mjs'), ctx.env, from, to));
@@ -90,10 +105,48 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
     await controller.show(name);
+    if (row?.managed && !row.cwdMissing) void addFolder(row.cwd);
+  };
+  const declinedFolders = new Set<string>();
+  // VS Code cancels what is in flight when it restarts extensions for the new workspace; that is not a failure to report.
+  let leaving = false;
+  const report = (error: Error) => { if (!leaving) void vscode.window.showErrorMessage(`Berth: ${error.message}`); };
+  /** The user acted on a session in a folder outside the workspace: bring the folder in (spec §6). */
+  const addFolder = async (cwd: string): Promise<void> => {
+    const current = vscode.workspace.workspaceFolders ?? [];
+    const settings = vscode.workspace.getConfiguration('berth');
+    const multiRoot = !!vscode.workspace.workspaceFile;
+    let decision = addDecision({
+      outside: familyOf(cwd, current.map((folder) => folder.uri.fsPath)) < 0, mode: settings.get<string>('workspace.addFolders', 'ask'),
+      multiRoot, remote: !!vscode.env.remoteName, declined: declinedFolders.has(cwd) });
+    if (decision === 'ask') {
+      const add = 'Add', always = 'Always Add', later = 'Not Now';
+      const picked = await vscode.window.showInformationMessage(
+        `Add ${folderLabel(cwd)} to this window's workspace, so its files are in the Explorer? Extensions restart once; terminals and editors stay open.`,
+        add, always, later);
+      if (picked === always) await settings.update('workspace.addFolders', 'always', vscode.ConfigurationTarget.Global);
+      if (picked !== add && picked !== always) declinedFolders.add(cwd);
+      decision = picked === add || picked === always ? 'add' : 'skip';
+    }
+    if (decision !== 'add') return;
+    const uri = vscode.Uri.file(cwd);
+    if (!multiRoot) {
+      leaving = true;
+      const carried = [TERMINAL_OWNER, PINNED, REMINDERS, GROUP_ORDER].flatMap((key) => {
+        const value = context.workspaceState.get(key);
+        return value === undefined ? [] : [[key, value] as const];
+      });
+      await context.globalState.update(HANDOFF, { at: Date.now(), folders: [...folderUris(), uri.toString()], from: currentWorkspaceIdentity()?.key, state: Object.fromEntries(carried) } satisfies Handoff);
+    }
+    // In some editor modes the workspace is not an extension's to change; the folder then stays outside.
+    if (!vscode.workspace.updateWorkspaceFolders(current.length, 0, { uri }) && !multiRoot) {
+      leaving = false;
+      await context.globalState.update(HANDOFF, undefined);
+    }
   };
   const view = new SessionsView(context.extensionUri, (message) => {
     if (message.type === 'checkRecovery' && typeof message.session === 'string') void vscode.commands.executeCommand('berth.checkRecovery', { session: message.session });
-    if (message.type === 'show') void show(message.session).then(() => refresh()).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
+    if (message.type === 'show') void show(message.session).then(() => refresh()).catch(report);
     if (message.type === 'ready' || message.type === 'retry') void refresh();
     if (message.type === 'new') void vscode.commands.executeCommand('berth.new');
     if (message.type === 'newIn') void startSession(message.cwd);
@@ -103,7 +156,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }, vscode.Uri.joinPath(context.globalStorageUri, 'host-icons'));
   void resolveHostIcons(context.globalStorageUri.fsPath).then(icons => view.setHostIcons(icons));
   context.subscriptions.push(view, vscode.window.registerWebviewViewProvider(VIEW_ID, view));
-  host.focusSession = (name) => void show(name).catch((error: Error) => vscode.window.showErrorMessage(`Berth: ${error.message}`));
+  host.focusSession = (name) => void show(name).catch(report);
   // Follow the shown session in the explorer when its folder is in the workspace.
   const follower = createSessionFollower({
     current: () => vscode.window.activeTerminal,
@@ -242,7 +295,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     try {
       await fn(name, arg);
     } catch (error) {
-      void vscode.window.showErrorMessage(`Berth: ${(error as Error).message}`);
+      report(error as Error);
     }
     refresh();
   };
@@ -259,8 +312,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   command('berth.resetFolderOrder', () => void context.workspaceState.update(GROUP_ORDER, undefined).then(renderLocal));
   command('berth.refresh', () => refresh());
   command('berth.dismissDetails', () => view.dismissDetails());
-  command('berth.focus', guarded((name) => controller.show(name)));
-  command('berth.openHere', guarded((name) => controller.show(name)));
+  command('berth.focus', guarded((name) => show(name)));
+  command('berth.openHere', guarded((name) => show(name)));
   command('berth.openToSide', guarded((name) => controller.openToSide(name)));
   command('berth.checkRecovery', guarded(async (name) => {
     const cli = context.asAbsolutePath('dist/cli.mjs');
@@ -461,7 +514,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const pickFolder = async (): Promise<string | undefined> => {
     const known = [...new Set([...folders(), ...controller.tree().groups.map((g) => g.cwd)])];
     // Same order as the sessions view, including folders the user reordered.
-    const defaults = known.map((cwd) => ({ cwd, place: placeOf(cwd, folders()) })).sort(compareFolders);
+    const defaults = known.map((cwd) => placed(cwd, folders())).sort(compareFolders);
     const items: (vscode.QuickPickItem & { path?: string })[] = applyGroupOrder(defaults, groupOrder())
       .map(({ cwd, place }) => ({ label: folderLabel(cwd), description: cwd, path: cwd, iconPath: PLACE_ICONS[place] }));
     items.push({ label: '$(folder-opened) Choose Folder…' });
@@ -493,6 +546,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (chosen.agent && chosen.agent !== 'shell') remind([chosen.agent]);
       terminalRevision++;
       renderLocal();
+      void addFolder(chosen.cwd);
     } catch (error) {
       void vscode.window.showErrorMessage(`Berth: ${(error as Error).message}`);
     }
