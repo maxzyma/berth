@@ -33,3 +33,17 @@ macOS, tmux 3.6a, 2026-12-07:
 A restore after a real restart was not exercised with this build. Sessions
 restored by an earlier build keep `remain-on-exit on` until an event confirms
 them or the user changes the option.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/47834474459)
+for tag `v0.5.1` passed on its first attempt: on macOS 15 and macOS 15 Intel,
+445 tests passed, 11 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. npm `latest`, [GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.5.1)
+and the VS Code Marketplace publish 0.5.1. `scripts/verify-release.mjs` found
+the npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 215 published files found nothing. The official VSIX is
+installed locally, with all 33 extension payload files matching the archive
+(ignoring VS Code's installation metadata). See the
+[publication receipt](assets/code-review/release-0.5.1.json).
