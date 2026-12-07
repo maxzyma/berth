@@ -208,15 +208,18 @@ export function handleHook(agentId: string, event: string, stdin: string, env = 
         return {};
       }
       const confirmsExisting = !!producer && typeof payloadId === 'string' && !!live.meta.conversation && payloadId === live.meta.conversation;
-      const profile = meta.conversation || (confirmsExisting && !live.meta.profile) ? captureProfile(agentId, env) : undefined;
-      if (live.meta.recovery && live.meta.recovery !== 'confirmed' && meta.conversation) {
+      const unconfirmed = !!live.meta.recovery && live.meta.recovery !== 'confirmed';
+      // Any event carrying the expected ID confirms: a start hook can be lost (spec §5.4).
+      const confirms = unconfirmed && (!!meta.conversation || (typeof payloadId === 'string' && payloadId === live.meta.conversation));
+      const profile = meta.conversation || confirms || (confirmsExisting && !live.meta.profile) ? captureProfile(agentId, env) : undefined;
+      if (confirms) {
         const expectedProfile = readProfile(agentId, live.meta.profile);
         if (profile && expectedProfile && profileKey(agentId, profile) !== profileKey(agentId, expectedProfile)) {
           tmux.setMeta(session, { recovery: 'failed', recoveryDetail: 'Agent opened a different profile. The expected conversation and profile were preserved.' });
           snapshotQuietly(ctx);
           return {};
         }
-        if (meta.conversation !== live.meta.conversation) {
+        if (meta.conversation && meta.conversation !== live.meta.conversation) {
           tmux.setMeta(session, { recovery: 'failed', recoveryDetail: 'Agent opened a different conversation. Inspect the terminal; the expected ID was preserved.' });
           snapshotQuietly(ctx);
           return {};

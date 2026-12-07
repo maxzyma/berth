@@ -73,7 +73,7 @@ function rebuild(ctx: Context, s: SnapshotSession): RestoreResult {
       }),
     });
     ctx.tmux.setTitle(s.name);
-    if (s.agent !== 'shell') ctx.tmux.run(['set-option', '-w', '-t', `=${s.name}:`, 'remain-on-exit', 'on']);
+    if (s.agent !== 'shell') ctx.tmux.keepEarlyExit(s.name);
     startStagedPane(ctx, s.name, command);
     return { name: s.name, outcome: s.agent === 'shell' ? 'launched' : 'resume-requested' };
   });

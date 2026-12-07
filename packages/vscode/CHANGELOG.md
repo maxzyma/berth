@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+### Recovery
+
+- A restored agent session closes when you exit it. Before, a session whose start hook had not arrived kept its pane as "Pane is dead" after a clean exit, however long it had been in use. The pane is now kept on any exit only for the first minute after the resume command, so a resume that ends at once still shows why; after that only a failed exit keeps it.
+- A restored session whose start hook was lost is confirmed by the next event that carries the expected conversation ID, instead of staying "waiting for the expected conversation".
+
 ## 0.5.0
 
 ### Workspace folders

@@ -127,3 +127,30 @@ test('CR55 relative resume scripts run in each saved directory and retain the ex
     assert.ok(readFileSync(join(record.cwd, 'received-path'), 'utf8') === '', 'explicit empty PATH reaches the agent');
   }
 });
+
+test('A lost start hook does not strand recovery: a later event with the expected ID confirms it', (t) => {
+  const sb = sandbox(t);
+  saved(sb);
+  const ctx = sb.ctx();
+  ensure(ctx);
+  const socket = sb.tmux('display-message', '-p', '-t', '=saved:', '#{socket_path}').trim();
+  const pane = sb.tmux('display-message', '-p', '-t', '=saved:', '#{pane_id}').trim();
+  const event = (id: string) => handleHook('claude', 'UserPromptSubmit', JSON.stringify({ session_id: id, prompt: 'go' }), { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane });
+  event('another');
+  assert.equal(list(ctx)[0].recovery, 'requested', 'an event for another conversation confirms nothing');
+  event('expected');
+  assert.equal(list(ctx)[0].recovery, 'confirmed');
+  assert.equal(sb.tmux('show-options', '-w', '-v', '-t', '=saved:', 'remain-on-exit').trim(), 'failed');
+});
+
+test('A resumed pane is kept on any exit only briefly, with no hook arriving', async (t) => {
+  const sb = sandbox(t);
+  saved(sb);
+  const ctx = sb.ctx();
+  ensure(ctx);
+  const option = () => sb.tmux('show-options', '-w', '-v', '-t', '=saved:', 'remain-on-exit').trim();
+  assert.equal(option(), 'on');
+  ctx.tmux.keepEarlyExit('saved', 1);
+  await waitFor(() => option() === 'failed', 'tmux narrowing the option');
+  assert.equal(list(ctx)[0].recovery, 'requested');
+});

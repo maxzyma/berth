@@ -113,6 +113,19 @@ export class Tmux {
     if (!this.run(['set-option', '-w', '-t', `=${name}:`, 'remain-on-exit', 'failed'], true).ok) this.run(['set-option', '-w', '-t', `=${name}:`, 'remain-on-exit', 'off'], true);
   }
 
+  /**
+   * Keep a resumed agent's pane on any exit while the resume may still end at once, then as `keepFailedPane`.
+   * tmux narrows it itself, so no Berth process and no hook has to arrive (spec §5.4).
+   */
+  keepEarlyExit(name: string, seconds = 60): void {
+    const target = `=${name}:`;
+    const narrowed = this.run(['set-option', '-w', '-t', target, 'remain-on-exit', 'failed'], true).ok ? 'failed' : 'off';
+    this.run(['set-option', '-w', '-t', target, 'remain-on-exit', 'on']);
+    const window = this.run(['display-message', '-p', '-t', target, '#{window_id}'], true).stdout.trim();
+    // A tmux without delayed commands keeps the pane until recovery is confirmed, as before.
+    this.run(['run-shell', '-b', '-d', String(seconds), '-C', `set-option -w -t ${window} remain-on-exit ${narrowed}`], true);
+  }
+
   hasSession(name: string): boolean {
     return this.run(['has-session', '-t', `=${name}`], true).ok;
   }

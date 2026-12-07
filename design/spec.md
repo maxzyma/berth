@@ -1055,8 +1055,15 @@ panes remain untouched and receive a deferred-reattachment message in the script
   with tmux's configured default shell; an omitted respawn command would repeat
   the staging process and is not a successful launch.
 - Issuing the resume command is `resume-requested`, not confirmation. A guarded
-  start hook for the exact expected ID confirms recovery; from then on only a
-  failed exit keeps the pane. A different ID reports
+  hook carrying the exact expected ID confirms recovery: the start hook, or a
+  later event when the start hook did not arrive.
+  For the first 60 seconds after the resume command the pane is kept on any
+  exit, so a resume that ends at once with a clean status still shows its
+  output. After that, and from confirmation if it comes sooner, only a failed
+  exit keeps the pane: a session the user has worked in closes when they exit
+  it, whether or not its start hook arrived. tmux applies the 60 seconds
+  itself; one too old for delayed commands keeps the pane until confirmation.
+  A different ID reports
   failed recovery and preserves the expected ID. A process that exits before confirmation leaves
   its pane and diagnostic output available and reports failure.
 - Without a matching acknowledgement within 30 seconds, recovery is unconfirmed:
