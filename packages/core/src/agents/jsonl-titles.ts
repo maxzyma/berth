@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
 
-type Kind = 'custom-title' | 'codex';
+type Kind = 'custom-title' | 'ai-title' | 'codex';
+const FIELD = { 'custom-title': 'customTitle', 'ai-title': 'aiTitle' } as const;
 export interface TitleRead { titles: Map<string, string>; bytesRead: number; cacheHit: boolean }
 const CHUNK_SIZE = 64 * 1024;
 const CACHE_LIMIT = 1024 * 1024;
@@ -58,10 +59,10 @@ export function* reverseLines(fd: number, size: number, count: (bytes: number) =
 function titleEntry(line: string, kind: Kind, ids: string[]): [string, string] | undefined {
   try {
     // Most transcript records contain messages rather than names.
-    if (!line.includes(kind === 'codex' ? 'thread_name' : 'custom-title') && !line.includes('\\u')) return undefined;
+    if (!line.includes(kind === 'codex' ? 'thread_name' : kind) && !line.includes('\\u')) return undefined;
     const entry = JSON.parse(line);
-    const id = kind === 'codex' ? entry.id : entry.type === 'custom-title' ? ids[0] : undefined;
-    const value = kind === 'codex' ? entry.thread_name : entry.customTitle;
+    const id = kind === 'codex' ? entry.id : entry.type === kind ? ids[0] : undefined;
+    const value = kind === 'codex' ? entry.thread_name : entry[FIELD[kind]];
     return ids.includes(id) && typeof value === 'string' && value.trim() ? [id, value.trim()] : undefined;
   } catch { return undefined; } // An incomplete last record does not replace a title.
 }

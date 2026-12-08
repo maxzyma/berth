@@ -117,7 +117,7 @@ test('C6 snapshot writes the v1 format atomically and keeps the newest K', async
   const data = JSON.parse(readFileSync(join(kept[0], 'sessions.json'), 'utf8'));
   assert.equal(data.version, 1);
   assert.deepEqual(data.sessions, [
-    { profile: data.sessions[0].profile, followsTitle: true, name: 'c6', cwd: sb.makeDir('c6'), agent: 'codex', argv: data.sessions[0].argv, argvVerified: true, conversation: 'abc', origin: 'iterm2', serverStart: data.sessions[0].serverStart, sessionId: data.sessions[0].sessionId },
+    { profile: data.sessions[0].profile, followsTitle: true, sid: data.sessions[0].sid, name: 'c6', cwd: sb.makeDir('c6'), agent: 'codex', argv: data.sessions[0].argv, argvVerified: true, conversation: 'abc', origin: 'iterm2', serverStart: data.sessions[0].serverStart, sessionId: data.sessions[0].sessionId },
   ]);
   assert.equal(data.sessions[0].profile.environment.HOME, sb.env.HOME);
   assert.equal(data.sessions[0].profile.environment.XDG_CONFIG_HOME, sb.env.XDG_CONFIG_HOME);

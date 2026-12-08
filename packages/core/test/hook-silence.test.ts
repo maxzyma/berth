@@ -14,6 +14,8 @@ const assistant = (timestamp: string) => JSON.stringify({ type: 'assistant', tim
 test('promptTopic is the subtitle a prompt hook reports: first real line, placeholders and agent text dropped', () => {
   assert.equal(promptTopic('  Fix the   build\nthen run tests'), 'Fix the build');
   assert.equal(promptTopic('[Image #3]\nWhat is this?'), 'What is this?');
+  assert.equal(promptTopic('"\n\npasted words\n" 后面的问题'), 'pasted words');
+  assert.equal(promptTopic('"\n…'), undefined);
   assert.equal(promptTopic('<command-name>/hooks</command-name>'), undefined);
   assert.equal(promptTopic('[Pasted text #1 +20 lines]'), undefined);
   assert.equal(promptTopic('x'.repeat(200))?.length, 120);

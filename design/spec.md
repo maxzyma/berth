@@ -206,7 +206,7 @@ session and any tool can read it:
 | `@berth_nativeTranscript` | Gemini request cursor: canonical path, file identity, byte offset, prefix fingerprint and capture time; live-only |
 | `@berth_nativeCodexSelection` | verified native footer ID, profile root and rollout revision; live-only, never restored |
 | `@berth_note` | latest notification text from the agent, shown in session lists |
-| `@berth_topic` | first line of the user's latest prompt, from a hook or the verified native Codex rollout; the session's subtitle |
+| `@berth_topic` | first line with a letter or digit of the user's latest prompt, from a hook or the verified native Codex rollout; the session's subtitle |
 
 ### 4.1 Origin rules
 
@@ -436,7 +436,7 @@ conversation, as the topic does, and is not a name.
   Launch naming passes only a name the user chose, and recovery resumes by ID
   without a name, so neither can replace a title.
 - When an event from the agent carries a title that differs from the session
-  name, Berth renames the session to it, with the same substitutions and
+  name, Berth renames the session to it (the address of §4.4), with the same substitutions and
   numbering as any other name; details show the exact title when the two
   differ. This covers a title set inside the agent and a session that binds
   another conversation.
@@ -662,6 +662,65 @@ user action — a terminal opening or closing, a command, a click in the view �
 lists without pacing and discovers at once; a change of focus or of editor tabs
 starts no agent and lists at the pace. An agent started by hand without hooks
 is therefore listed within 10 seconds, and at once on the next action.
+
+### 4.4 Identity, names and addresses
+
+A session name used to do three jobs: it was what a row showed, what state was
+kept under, and how tmux addressed the session. Changing it for one job
+disturbed the other two. The three are separate:
+
+- **Identity.** The core gives every managed Berth session an ID when it is
+  created, adopted or restored. The ID is written on the session, saved in the
+  snapshot and kept through rename, a change of conversation and restore. It is
+  opaque: nothing is read from it. Frontends keep what belongs to a session
+  (pins, reminders, unread marks, which terminal shows it) under the ID. A
+  session that is not managed has no ID and no kept state.
+- **Name.** The core computes one label for each row: the title a person set on
+  the bound conversation; failing that, the title the agent generated, marked
+  as generated; failing that, the session name. Two rows may carry the same
+  label, since agents let conversations share a title; the second line and the
+  time of last activity tell them apart. Frontends show the label as given and
+  mark a generated one as secondary text; they do not combine names and titles
+  themselves.
+- **Address.** The tmux session name addresses the session for tmux, the CLI
+  and launchers. It follows a set title as §4.2.1 describes, and the terminal
+  title shows the label the core last wrote on the session. Both are copies
+  that can lag behind until the agent's next event, and nothing depends on
+  them matching.
+
+Each decision is known in one place:
+
+| Decision | Known only to | Others receive |
+|---|---|---|
+| What a row is called, and whether that is a generated title | Core | A label and a generated mark on each row |
+| What identifies a session | Core | An opaque ID on each row |
+| How an agent stores and reports titles | That agent's adapter | The current title and whether a person set it |
+| Where session state is stored in tmux | The tmux client module | Read and write calls; a CLI query for tools outside Berth |
+| Where pins and reminders are stored | Each frontend | Nothing; they are kept under the ID |
+
+**Staged delivery.** This arrives behind one release switch,
+`unified_names` in the configuration file (§5.5), off by default. The switch
+is read in two places only: the core's label, which is the session name when
+it is off, and the key frontends keep state under, which is the session name
+when it is off. Issuing IDs does not depend on it. With the switch off Berth
+behaves as 0.5.2. While the switch exists, state is written under both keys,
+so turning it either way loses nothing.
+
+The first step covers one path through every part: Claude Code only, the
+label on side bar rows only, pins only, the terminal title only. It is accepted
+when, in a real window with the switch on: a new session shows the generated
+title as secondary text; after `/rename` the row shows the new title and the
+terminal title follows with the next message; a pinned row stays pinned and
+titled through `/clear`; and both survive the tmux server ending and the
+session being restored. The remaining places that show a session name, the
+remaining kept state, the address following for every managed Claude Code
+session and the other agents follow in that order. The release that completes
+the places that show a name turns the switch on by default, and the release
+after it removes the switch and the paths it guarded.
+
+A snapshot written by an older Berth omits the identity, so a session restored
+from it gets a new one. The switch is not turned on by default until restore
+recovers the identity in that case.
 
 ## 5. Berth core
 
@@ -1119,7 +1178,8 @@ panes remain untouched and receive a deferred-reattachment message in the script
 
 `$XDG_CONFIG_HOME/berth/config.toml`. Keys: tmux binary and socket (default:
 the user's default server, so existing sessions are visible), snapshot root,
-scrollback lines, retention, agent templates. Everything has a default;
+scrollback lines, retention, agent templates, and the release switch
+`unified_names` (§4.4). Everything has a default;
 Berth runs with no config file.
 
 ## 6. Berth for VS Code
@@ -2010,6 +2070,10 @@ filling its row and passing the adapter tests; no change elsewhere.
 - Passive discovery has no network access. User-approved dependency installation
   delegates downloads to the existing package manager; Berth reads local files
   and talks to tmux for session discovery.
+- What describes a conversation (its title, warnings drawn from its transcript,
+  recovery confirmation) is kept by conversation ID; what describes a session
+  (its terminal, pane and address) is kept by session ID. Nothing is kept by
+  name (§4.4).
 - Snapshot data stays out of repositories.
 
 ### 9.1 Execution platforms

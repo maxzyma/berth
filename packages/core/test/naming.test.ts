@@ -8,7 +8,7 @@ import { renameCommand, setCodexThreadName } from '../src/agents/naming.js';
 import { handleHook, type HookReply } from '../src/agents/hooks.js';
 import { captureProfile } from '../src/agents/profile.js';
 import { getAdapter } from '../src/agents/registry.js';
-import { create, followTitle, rename, sendAgentLine, stamp } from '../src/registry/sessions.js';
+import { create, followTitle, list, rename, sendAgentLine, stamp } from '../src/registry/sessions.js';
 import { sandbox, waitFor } from './helpers.js';
 import { shellQuote } from '../src/shell.js';
 
@@ -232,4 +232,34 @@ test('a session Berth created takes the title set in its agent; the later naming
 
   // Binding another conversation needs a verified producer; the live check covers that path.
   assert.equal(followTitle(ctx, 'set later inside', '', dir), 'proj', 'a conversation without a title returns the default name');
+});
+
+test('behind the release switch a row carries the label and an identity that outlasts its name (spec §4.4)', (t) => {
+  const sb = sandbox(t);
+  const home = sb.env.HOME!;
+  const cwd = sb.makeDir('work');
+  assert.equal(sb.cli('new', 'claude', '--cwd', cwd).status, 0);
+  const id = '0f0e0d0c-0b0a-4908-8706-050403020100';
+  sb.ctx().tmux.setMeta('work', { conversation: id, profile: JSON.stringify({ environment: { HOME: home } }) });
+  const dir = join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  const transcript = (...records: object[]) => writeFileSync(join(dir, `${id}.jsonl`), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  const row = (unified: boolean) => {
+    sb.env.BERTH_UNIFIED_NAMES = unified ? '1' : '0';
+    return list(sb.ctx()).find((r) => r.id === sid)!;
+  };
+  const sid = list(sb.ctx())[0].id!;
+  assert.match(sid, /^[0-9a-f-]{36}$/, 'a created session has an identity with the switch off too');
+
+  transcript({ type: 'user' });
+  assert.deepEqual([row(true).label, row(true).labelGenerated, row(true).stateKey], ['work', undefined, sid], 'no title: the session name');
+  transcript({ type: 'ai-title', aiTitle: 'Comparing two sorts', sessionId: id });
+  assert.deepEqual([row(true).label, row(true).labelGenerated], ['Comparing two sorts', true], 'a generated title is marked');
+  transcript({ type: 'ai-title', aiTitle: 'Comparing two sorts', sessionId: id }, { type: 'custom-title', customTitle: 'sorting', sessionId: id });
+  assert.deepEqual([row(true).label, row(true).labelGenerated], ['sorting', undefined], 'a set title wins');
+  assert.deepEqual([row(false).label, row(false).stateKey], ['work', 'work'], 'off: the name, as before');
+
+  rename(sb.ctx(), 'work', 'renamed');
+  assert.equal(row(true).name, 'renamed', 'the identity outlasts a rename');
+  assert.equal(sb.ctx().store.newest()?.sessions.find((s) => s.name === 'renamed')?.sid, sid, 'and is saved for restore');
 });

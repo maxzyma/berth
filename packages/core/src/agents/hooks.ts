@@ -13,7 +13,10 @@ import { createContext } from '../context.js';
 import { discover, hookOwner, processes, sessionProducers, PRODUCER_CHANGED, BINDING_UNVERIFIED } from '../registry/discover.js';
 import { snapshotQuietly } from '../snapshot/take.js';
 import { nameConversation } from './naming.js';
-import { followTitle } from '../registry/sessions.js';
+import { followTitle, rowLabel } from '../registry/sessions.js';
+import { conversationTitle } from './titles.js';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { requireAdapter } from './commands.js';
 import { getAdapter, stateForEvent, type Adapter } from './registry.js';
 import { inspectHooks, inspectHookTarget, type HookTarget } from './hook-health.js';
@@ -244,9 +247,12 @@ export function handleHook(agentId: string, event: string, stdin: string, env = 
         ...(producer ? { producerLifetime: processLifetime(producer.pid)?.key } : {}),
         ...(producer && (meta.conversation || (typeof payloadId === 'string' && payloadId === live.meta.conversation)) && (live.meta.bindingIssue === PRODUCER_CHANGED || live.meta.bindingIssue === BINDING_UNVERIFIED) ? { bindingIssue: '' } : {}),
         ...(profile ? { profile: JSON.stringify(profile) } : {}),
+        // Every managed session has an identity, whatever the release switch says (spec §4.4).
+        ...(live.meta.sid ? {} : { sid: randomUUID() }),
       });
       if (meta.state !== undefined) presentState(tmux, session, meta.state, { note: meta.note });
       // Hook naming (spec §4.2.1): a pending rename rides on the next hook that accepts a title.
+      let current = session;
       const titled = adapter.naming?.hook?.events.includes(event);
       const title = typeof payload.session_title === 'string' ? payload.session_title : '';
       // A title set in the agent since the rename was made is the later naming, and holds.
@@ -259,10 +265,22 @@ export function handleHook(agentId: string, event: string, stdin: string, env = 
         // The session name follows the title a person set (spec §4.2.1).
         const rebound = !!meta.conversation && !!live.meta.conversation && meta.conversation !== live.meta.conversation;
         if (superseded) tmux.setMeta(session, { nameSync: '' });
-        if (title || rebound) followTitle(ctx, session, title, live.meta.cwd ?? String(payload.cwd ?? ''));
+        if (title || rebound) current = followTitle(ctx, session, title, live.meta.cwd ?? String(payload.cwd ?? ''));
+      }
+      // The terminal title shows the label the core last wrote (spec §4.4).
+      if (ctx.config.unifiedNames && (titled || adapter.events.done.includes(event))) {
+        const cwd = live.meta.cwd ?? String(payload.cwd ?? '');
+        const conversation = meta.conversation || live.meta.conversation || '';
+        const cache = join(ctx.config.stateDir, 'title-cache');
+        const shown = rowLabel(true, { name: current, agent: agentId, cwd, conversation, conversationTitle: title || conversationTitle(agentId, cwd, conversation, env, cache) }, env, cache).label;
+        const label = shown === current ? '' : shown;
+        if ((live.meta.label ?? '') !== label) {
+          tmux.setMeta(current, { label });
+          tmux.setTitle(current);
+        }
       }
       // A new conversation id must reach the snapshot before any reboot.
-      if (meta.conversation || (confirmsExisting && (profile || live.meta.bindingIssue === PRODUCER_CHANGED || live.meta.bindingIssue === BINDING_UNVERIFIED))) {
+      if (meta.conversation || !live.meta.sid || (confirmsExisting && (profile || live.meta.bindingIssue === PRODUCER_CHANGED || live.meta.bindingIssue === BINDING_UNVERIFIED))) {
         snapshotQuietly(ctx);
       }
       return meta;

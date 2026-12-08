@@ -1,4 +1,5 @@
 import { ARGUMENTS_UNAVAILABLE } from '../registry/discover.js';
+import { randomUUID } from 'node:crypto';
 import { applyLaunchEnvironment, captureProfile, profileAtRoot, readProfile, type AgentProfile } from '../agents/profile.js';
 import { recordIdentity, nameCollision, COLLISION_HINT } from '../snapshot/identity.js';
 import { startStagedPane, withPlaceholder } from '../registry/launch.js';
@@ -65,7 +66,7 @@ function rebuild(ctx: Context, s: SnapshotSession): RestoreResult {
     ctx.tmux.setMeta(s.name, {
       profile: profile ? JSON.stringify(profile) : undefined,
       agent: s.agent, cwd: s.cwd, argv: s.argv, argvVerified: s.argvVerified ? '1' : undefined, restoreSource: recordIdentity(s),
-      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined,
+      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined, sid: s.sid ?? randomUUID(),
       ...(s.agent === 'shell' ? {} : {
         recovery: adapter.events.start.length ? 'requested' : 'unconfirmed',
         recoveryAt: String(Date.now()),

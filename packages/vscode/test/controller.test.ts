@@ -17,6 +17,7 @@ import { applyGroupOrder, moveGroup, savedGroupOrder, shiftGroup } from '../src/
 
 interface Sandbox {
   socket: string;
+  env: NodeJS.ProcessEnv;
   ctx: () => Context;
   cli: (...args: string[]) => { status: number; stdout: string; stderr: string };
   tmux: (...args: string[]) => string;
@@ -538,6 +539,22 @@ test('V16 pins persist through the host and follow a rename; Mark as Unread retu
   assert.deepEqual(controller.tree().pinned.map((r) => r.name), ['keep']);
   await controller.rename('keep', 'kept');
   assert.deepEqual([...host.pins], ['kept']);
+  // Behind the release switch a pin is kept under the session ID as well (spec §4.4).
+  sb.env.BERTH_UNIFIED_NAMES = '1';
+  const keyedHost = new FakeHost();
+  const keyed = { host: keyedHost, controller: new Controller(sb.ctx(), keyedHost) };
+  keyed.controller.refresh();
+  keyed.controller.pin('other');
+  assert.equal(keyed.host.pins.size, 2, 'the name and the identity');
+  sb.tmux('rename-session', '-t', '=other:', 'moved');
+  keyed.controller.refresh();
+  assert.deepEqual(keyed.controller.tree().pinned.map((r) => r.name), ['moved'], 'the pin outlasts a rename without any migration');
+  sb.tmux('rename-session', '-t', '=moved:', 'other');
+  keyed.controller.refresh();
+  keyed.controller.unpin('other');
+  assert.equal(keyed.host.pins.size, 0);
+  sb.env.BERTH_UNIFIED_NAMES = '0';
+
   // The core renames a session to follow its conversation title (spec §4.2.1).
   sb.tmux('rename-session', '-t', '=kept:', 'titled');
   controller.refresh();

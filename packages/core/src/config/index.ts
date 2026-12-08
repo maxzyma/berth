@@ -21,6 +21,8 @@ export interface BerthConfig {
   scrollbackLines: number;
   retention: number;
   agents: Record<string, AgentOverride>;
+  /** Release switch: rows carry the conversation title and state is kept by session ID (spec §4.4). */
+  unifiedNames: boolean;
   /** Manage sessions found running an agent without being stamped (spec §4.3). */
   autoAdopt: boolean;
   /** Command a restored iTerm2 pane runs to attach; `{session}` is the session name (spec §7.3). */
@@ -124,6 +126,7 @@ export function loadConfig(env: Env = process.env): BerthConfig {
     scrollbackLines: positiveInt(snapshot.scrollback_lines, 'snapshot.scrollback_lines', 3000),
     retention: positiveInt(snapshot.keep, 'snapshot.keep', 5),
     agents: agentOverrides(file.agents),
+    unifiedNames: env.BERTH_UNIFIED_NAMES ? env.BERTH_UNIFIED_NAMES === '1' : file.unified_names === true,
     autoAdopt: env.BERTH_AUTO_ADOPT ? env.BERTH_AUTO_ADOPT !== '0' : (file.sessions as Record<string, unknown> | undefined)?.auto_adopt !== false,
     iterm2Attach: typeof (file.iterm2 as Record<string, unknown> | undefined)?.attach === 'string'
       ? ((file.iterm2 as Record<string, unknown>).attach as string)

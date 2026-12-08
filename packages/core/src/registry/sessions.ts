@@ -10,7 +10,8 @@ import { startStagedPane, withPlaceholder } from './launch.js';
 import { usableDirectory } from './directory.js';
 import { wasClosed } from '../snapshot/lifecycle.js';
 import { recoveryStatus, type RecoveryStatus } from '../restore/status.js';
-import { profiledTitleLookup } from '../agents/titles.js';
+import { generatedTitle, profiledTitleLookup } from '../agents/titles.js';
+import { randomUUID } from 'node:crypto';
 import { claudeHooksSilent } from '../agents/hook-silence.js';
 import { conversationKey, sharedConversationIssue, sharedConversations } from './shared.js';
 import { connections, type ConnectionInfo } from '../tmux/connections.js';
@@ -47,8 +48,14 @@ export interface SessionRow extends RecoveryStatus {
   attachedClients: number;
   connections?: ConnectionInfo[];
   conversationTitle?: string;
-  /** The tmux session across renames, within one server lifetime. */
+  /** Opaque session identity (spec §4.4); a session without one yet falls back to its tmux identity. */
   id?: string;
+  /** What the row is called, decided by the core (spec §4.4). */
+  label?: string;
+  /** The label is a title the agent generated, not a name. */
+  labelGenerated?: boolean;
+  /** The key frontends keep this session's state under. */
+  stateKey?: string;
   bindingIssue?: string;
   ownerWorkspace?: string;
   live: boolean;
@@ -86,7 +93,7 @@ export function list(ctx: Context): SessionRow[] {
     && claudeHooksSilent(row.cwd, row.conversation, meta.get(row.name)?.topic ?? '', profileEnvironment('claude', row.profile, ctx.env), meta.get(row.name)?.boundAt);
   const rows: SessionRow[] = live.map((s) => ({
     name: s.name,
-    id: `${s.serverStart}${s.sessionId}`,
+    id: s.meta.sid ?? `${s.serverStart}${s.sessionId}`,
     profile: readProfile(s.meta.agent ?? '', s.meta.profile),
     ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited),
     managed: Boolean(s.meta.agent),
@@ -116,9 +123,23 @@ export function list(ctx: Context): SessionRow[] {
   for (const s of saved) {
     // A stopped record whose agent conversation runs live elsewhere would start it twice.
     if (liveNames.has(s.name) || wasClosed(ctx, s) || liveConversations.has(conversationKey(s.agent, s.conversation))) continue;
-    rows.push({ ...s, ...(usableDirectory(s.cwd) ? {} : { cwdMissing: true }), recoveryOptionsRequired: recoveryOptionsRequired(s.agent, s.argv, s.argvVerified), conversationTitle: title(s.agent, s.cwd, s.conversation, readProfile(s.agent, s.profile)), managed: true, state: '', note: '', topic: '', attachedClients: 0, live: false, hooks: hooks(s.agent, readProfile(s.agent, s.profile)) });
+    rows.push({ ...s, id: s.sid ?? s.name, ...(usableDirectory(s.cwd) ? {} : { cwdMissing: true }), recoveryOptionsRequired: recoveryOptionsRequired(s.agent, s.argv, s.argvVerified), conversationTitle: title(s.agent, s.cwd, s.conversation, readProfile(s.agent, s.profile)), managed: true, state: '', note: '', topic: '', attachedClients: 0, live: false, hooks: hooks(s.agent, readProfile(s.agent, s.profile)) });
   }
-  return rows.map((row) => row.hooks === 'installed' ? { ...row, hookSetup: hookSetupGuidance(row.agent) } : row);
+  const cache = join(ctx.config.stateDir, 'title-cache');
+  return rows.map((row) => row.hooks === 'installed' ? { ...row, hookSetup: hookSetupGuidance(row.agent) } : row).map((row) => ({
+    ...row,
+    ...rowLabel(ctx.config.unifiedNames, row, row.profile ? profileEnvironment(row.agent, row.profile, ctx.env) : undefined, cache),
+    // The release switch's second reading point: state stays under the name while it is off.
+    stateKey: ctx.config.unifiedNames ? row.id ?? row.name : row.name,
+  }));
+}
+
+/** The one place a row's label is decided (spec §4.4): a set title, else a generated one, else the session name. */
+export function rowLabel(unified: boolean, row: Pick<SessionRow, 'name' | 'agent' | 'cwd' | 'conversation' | 'conversationTitle'>, env?: NodeJS.ProcessEnv, cacheDir?: string): { label: string; labelGenerated?: true } {
+  if (!unified) return { label: row.name };
+  if (row.conversationTitle) return { label: row.conversationTitle };
+  const generated = env && row.conversation ? generatedTitle(row.agent, row.cwd, row.conversation, env, cacheDir) : undefined;
+  return generated ? { label: generated, labelGenerated: true } : { label: row.name };
 }
 
 /** Reconcile discovery and externally renamed live sessions before presenting inventory. */
@@ -232,6 +253,7 @@ function createLocked(ctx: Context, options: NewOptions): string {
       origin,
       ownerWorkspace: options.ownerWorkspace,
       followsTitle: '1',
+      sid: randomUUID(),
     });
     ctx.tmux.setTitle(name);
     if (options.agent !== 'shell') ctx.tmux.keepFailedPane(name);
@@ -299,6 +321,7 @@ function adoptLocked(ctx: Context, name: string, agent: string, origin?: string)
     ...(resetBinding ? { bindingIssue: '', producerPane: producers[0]?.pane ?? '', producerLifetime: lifetime ?? '', restoreSource: '', profile: '', conversation: '', state: '', topic: '', note: '', recovery: '', recoveryAt: '', recoveryDetail: '' } : {}),
     argvVerified: producers[0] ? '1' : (changingAgent ? '' : live?.meta.argvVerified),
     agent: adapter.id,
+    sid: live?.meta.sid ?? randomUUID(),
     cwd: producers[0]?.cwd ?? live?.meta.cwd ?? ctx.tmux.paneCurrentPath(name) ?? live?.path ?? '',
     argv: producers[0]?.argv ?? (changingAgent ? undefined : live?.meta.argv) ?? adapter.launch.replace(/\{\w+\}/g, '').trim(),
     origin: checkOrigin(origin ?? live?.meta.origin ?? 'none'),

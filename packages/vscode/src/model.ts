@@ -33,6 +33,8 @@ export interface HoverLine {
 export interface RowView {
   name: string;
   label: string;
+  /** The label is a title the agent generated; shown as secondary text (spec §4.4). */
+  generated?: boolean;
   /** Agent id, for the card's icon; '' for an unmanaged session. */
   agent: string;
   /** Line two: what a waiting or finished agent said, else the topic. */
@@ -371,7 +373,8 @@ export function rowView(row: SessionRow, input: ViewInput): RowView {
   ];
   return {
     name: row.name,
-    label: row.name,
+    label: row.label ?? row.name,
+    ...(row.labelGenerated ? { generated: true } : {}),
     active,
     agent: row.agent,
     subtitle: supporting,
@@ -419,7 +422,7 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
   const pinnedRows: RowView[] = [];
   const pinned = input.pinned ?? new Set<string>();
   const view = (row: SessionRow): RowView => {
-    const shown = { ...rowView(row, input), pinned: pinned.has(row.name) };
+    const shown = { ...rowView(row, input), pinned: pinned.has(row.stateKey ?? row.name) };
     const pinnedView = shown.pinned ? { ...shown, contextValue: `${shown.contextValue} pinned` } : shown;
     const due = input.reminders?.get(row.name);
     if (due === undefined) return pinnedView;
@@ -432,7 +435,7 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
     };
   };
   for (const row of [...rows].sort(compareRecent)) {
-    if (pinned.has(row.name)) {
+    if (pinned.has(row.stateKey ?? row.name)) {
       pinnedRows.push({ ...view(row), ...(row.managed ? { folder: folderLabel(row.cwd) } : {}) });
       continue;
     }

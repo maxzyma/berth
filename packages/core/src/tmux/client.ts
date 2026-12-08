@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { BerthError, ExitCode } from '../errors.js';
 
 /** Berth metadata stored on a tmux session as user options (spec §4). */
-export const META_KEYS = ['agent', 'cwd', 'argv', 'argvVerified', 'conversation', 'origin', 'state', 'stateRevision', 'activityTiming', 'nativeCheckedAt', 'nativeTranscript', 'nativeCodexSelection', 'note', 'topic', 'producerPane', 'producerLifetime', 'bindingIssue', 'recovery', 'recoveryAt', 'recoveryDetail', 'ownerWorkspace', 'restoreSource', 'profile', 'nameSync', 'messageAt', 'boundAt', 'followsTitle'] as const;
+export const META_KEYS = ['agent', 'cwd', 'argv', 'argvVerified', 'conversation', 'origin', 'state', 'stateRevision', 'activityTiming', 'nativeCheckedAt', 'nativeTranscript', 'nativeCodexSelection', 'note', 'topic', 'producerPane', 'producerLifetime', 'bindingIssue', 'recovery', 'recoveryAt', 'recoveryDetail', 'ownerWorkspace', 'restoreSource', 'profile', 'nameSync', 'messageAt', 'boundAt', 'followsTitle', 'sid', 'label'] as const;
 export type MetaKey = (typeof META_KEYS)[number];
 export type SessionMeta = Partial<Record<MetaKey, string>>;
 
@@ -176,7 +176,8 @@ export class Tmux {
    */
   setTitle(name: string): void {
     const glyph = '#{?#{==:#{@berth_state},working},● ,}#{?#{==:#{@berth_state},waiting},◐ ,}#{?#{==:#{@berth_state},done},✓ ,}';
-    const title = `#{?#{m/ri:^iTerm2,#{client_termtype}},,${glyph}}#S`;
+    // The label the core last wrote, when it differs from the session name (spec §4.4).
+    const title = `#{?#{m/ri:^iTerm2,#{client_termtype}},,${glyph}}#{?#{@berth_label},#{@berth_label},#S}`;
     this.run(['set-option', '-t', `=${name}:`, 'set-titles', 'on', ';', 'set-option', '-t', `=${name}:`, 'set-titles-string', title], true);
   }
 

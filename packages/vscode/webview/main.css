@@ -616,3 +616,6 @@ body[data-guides='onHover'] .list:hover .card.level-2::before {
 .row { --row-drop-color: var(--vscode-list-dropBetweenBackground, var(--vscode-focusBorder)); }
 .row.drop-before { --row-drop-edge: inset 0 2px 0 var(--row-drop-color); }
 .row.drop-after { --row-drop-edge: inset 0 -2px 0 var(--row-drop-color); }
+
+/* A title the agent generated describes the conversation; it is not a name (spec §4.4). */
+.name.generated { color: var(--vscode-descriptionForeground); font-style: italic; }

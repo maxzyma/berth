@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3
+
+### Preview, off by default
+
+- One name for a session everywhere, kept apart from what identifies it. With `unified_names = true` in Berth's `config.toml`, a side bar row shows the title you gave its conversation, or the title Claude Code generated (in secondary text) when you gave none, and the terminal title shows the same. Pins are kept under an identity that stays with the session through a rename, `/clear` and a restore. Other places that show a session name, and other kept state, still use the session name; that is why it is off by default. Sessions restored from a snapshot that an older Berth wrote get a new identity.
+
+### Fixes
+
+- The subtitle skips lines of punctuation alone, so a message that opens with a quotation mark before pasted text no longer shows as `"`.
+
 ## 0.5.2
 
 ### Names

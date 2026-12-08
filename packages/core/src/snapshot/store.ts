@@ -22,6 +22,8 @@ export interface SnapshotSession extends RecoveryStatus {
   ownerWorkspace?: string;
   /** Berth created the session, so its name follows the conversation title (spec §4.2.1). */
   followsTitle?: boolean;
+  /** The session's identity through rename, a change of conversation and restore (spec §4.4). */
+  sid?: string;
 }
 
 export interface Snapshot {

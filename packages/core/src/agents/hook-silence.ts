@@ -9,7 +9,7 @@ const TAIL_BYTES = 512 * 1024;
 const SETTLE_MS = 2 * 60_000;
 
 /**
- * The subtitle a prompt hook reports (spec §4.2): the prompt's first real line.
+ * The subtitle a prompt hook reports (spec §4.2): the prompt's first line that has a letter or digit.
  * Text the agent injects itself (`<task-notification>`, `<command-name>`…) is not the
  * user's, and attachment placeholders such as `[Image #3]` say nothing about the topic.
  */
@@ -18,7 +18,8 @@ export function promptTopic(prompt: string): string | undefined {
   const first = prompt
     .split('\n')
     .map((l) => l.replace(/\[(Image|Pasted text) #\d+[^\]]*\]/g, '').replace(/\s+/g, ' ').trim())
-    .find(Boolean);
+    // A line of punctuation alone, such as a quote opening pasted text, names nothing.
+    .find((l) => /[\p{L}\p{N}]/u.test(l));
   return first ? first.slice(0, 120) : undefined;
 }
 

@@ -411,12 +411,18 @@ export class Controller {
     this.unread.add(name);
   }
 
+  /** While the release switch exists a pin is kept under the name and the session ID, so either setting finds it (spec §4.4). */
+  private pinKeys(name: string): string[] {
+    return [name, this.row(name)?.stateKey ?? name];
+  }
+
   pin(name: string): void {
-    this.savePins([...(this.host.pinned?.() ?? []), name]);
+    this.savePins([...(this.host.pinned?.() ?? []), ...this.pinKeys(name)]);
   }
 
   unpin(name: string): void {
-    this.savePins([...(this.host.pinned?.() ?? [])].filter((pinned) => pinned !== name));
+    const keys = this.pinKeys(name);
+    this.savePins([...(this.host.pinned?.() ?? [])].filter((pinned) => !keys.includes(pinned)));
   }
 
   /** Bring a session back to attention at `at` (ms). */

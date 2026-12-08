@@ -302,7 +302,7 @@ class BerthSessions extends LitElement {
     >
       <div class="line title">
         ${agentIcon(row.agent, this.settings?.agentIcons)}
-        <span class="name">${row.label}</span>
+        <span class=${row.generated ? 'name generated' : 'name'}>${row.label}</span>
         ${row.folder ? html`<span class="folder">${row.folder}</span>` : nothing}
         <span class="activity-slot">${row.badge ? html`<span class="badge" role="img" aria-label=${STATE_WORDS[row.icon]}>${row.icon === 'working' ? codicon(WORKING_ICON) : row.attention === 'unread' ? codicon('pass-filled') : row.badge}</span>` : nothing}</span>
         ${row.reminder ? html`<span class="pin-mark codicon codicon-clock" role="img" aria-label="Reminder pending"></span>` : nothing}

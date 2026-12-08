@@ -34,3 +34,6 @@ Each is defined in the spec; listed here because it is easy to miss.
 4. Use the terms of spec §4 with one meaning each — Berth session, agent
    conversation, conversation ID, conversation title, binding. "Session" alone
    means a Berth session; an agent session is a Berth session running an agent.
+5. A session name is an address, not an identity or a label. State is kept by
+   session ID or conversation ID, and rows show the label the core computes
+   (spec §4.4, §9).

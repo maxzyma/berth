@@ -36,6 +36,18 @@ export function conversationTitle(agent: string, cwd: string, id: string, env = 
   return undefined;
 }
 
+/** The title the agent generated itself: a description of the conversation, not a name a person set (spec §4.4). */
+export function generatedTitle(agent: string, cwd: string, id: string, env = process.env, cacheDir?: string): string | undefined {
+  if (agent !== 'claude' || !/^[a-zA-Z0-9_-]+$/.test(id)) return undefined;
+  try {
+    for (const encoded of new Set([cwd.replace(/[^A-Za-z0-9]/g, '-'), cwd.replace(/\//g, '-')])) {
+      const file = join(agentRoot(agent, env), 'projects', encoded, `${id}.jsonl`);
+      if (existsSync(file)) return readJsonlTitles(file, [id], 'ai-title', cacheDir).titles.get(id);
+    }
+  } catch { /* Agent stores are optional and may rotate while being read. */ }
+  return undefined;
+}
+
 /** Batch the shared Codex stores once for an inventory refresh. */
 export function titleLookup(records: readonly { agent: string; conversation: string }[], env = process.env, cacheDir?: string): (agent: string, cwd: string, id: string) => string | undefined {
   const ids = new Set(records.filter((row) => row.agent === 'codex' && /^[a-zA-Z0-9_-]+$/.test(row.conversation)).map((row) => row.conversation));
