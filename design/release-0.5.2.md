@@ -45,3 +45,18 @@ macOS, tmux 3.6a, Claude Code 2.1.337, 2026-12-08, on private tmux sockets:
 - A title set in the agent and then a rename in Berth, with no event between
   them, resolves to the agent's title although the Berth rename was later.
 - The VS Code integration suite was not run.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/48075223219)
+for tag `v0.5.2` passed on its first attempt: on macOS 15 and macOS 15 Intel,
+446 tests passed, 11 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. npm `latest`, [GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.5.2)
+and the VS Code Marketplace publish 0.5.2. `scripts/verify-release.mjs` found
+the npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 215 published files found nothing. The official VSIX is
+installed locally, with all 33 extension payload files matching the archive
+(ignoring VS Code's installation metadata). It was published with the items
+under *Not verified* still open. See the
+[publication receipt](assets/code-review/release-0.5.2.json).
