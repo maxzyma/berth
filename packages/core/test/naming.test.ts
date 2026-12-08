@@ -8,7 +8,7 @@ import { renameCommand, setCodexThreadName } from '../src/agents/naming.js';
 import { handleHook, type HookReply } from '../src/agents/hooks.js';
 import { captureProfile } from '../src/agents/profile.js';
 import { getAdapter } from '../src/agents/registry.js';
-import { create, rename, sendAgentLine, stamp } from '../src/registry/sessions.js';
+import { create, followTitle, rename, sendAgentLine, stamp } from '../src/registry/sessions.js';
 import { sandbox, waitFor } from './helpers.js';
 import { shellQuote } from '../src/shell.js';
 
@@ -115,7 +115,7 @@ test('Claude takes a pending rename from its next prompt hook, once, without its
   ctx.tmux.newSession('before', sb.root, 'sleep 3600');
   ctx.tmux.setMeta('before', { agent: 'claude', cwd: sb.root });
   rename(ctx, 'before', '任务乙');
-  assert.equal(ctx.tmux.listSessions()[0].meta.nameSync, '1');
+  assert.equal(ctx.tmux.listSessions()[0].meta.nameSync, 'before');
   const socket = sb.tmux('display-message', '-p', '-t', '=任务乙:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=任务乙:', '#{pane_id}').trim();
   const env = { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane };
@@ -142,7 +142,7 @@ test('a Codex rename made while its service is down is delivered by the next Cod
   stamp(ctx, 'before', { conversation: 'thread-5' });
   rename(ctx, 'before', 'after');
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(ctx.tmux.listSessions()[0].meta.nameSync, '1', 'still pending without a running service');
+  assert.equal(ctx.tmux.listSessions()[0].meta.nameSync, 'before', 'still pending without a running service');
   const daemon = await fakeDaemon(t, codexReplies);
   symlinkSync(daemon.path, join(home, 'app-server-control', 'app-server-control.sock'));
   const socket = sb.tmux('display-message', '-p', '-t', '=after:', '#{socket_path}').trim();
@@ -152,7 +152,7 @@ test('a Codex rename made while its service is down is delivered by the next Cod
   assert.deepEqual(daemon.requests.find((request) => request.method === 'thread/name/set')?.params, { threadId: 'thread-5', name: 'after' });
 });
 
-test('Qoder takes a pending rename only from UserPromptSubmit, and resumes under the session name', (t) => {
+test('Qoder takes a pending rename only from UserPromptSubmit, and resumes by ID alone', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   ctx.tmux.newSession('before', sb.root, 'sleep 3600');
   ctx.tmux.setMeta('before', { agent: 'qoder', cwd: sb.root });
@@ -166,7 +166,7 @@ test('Qoder takes a pending rename only from UserPromptSubmit, and resumes under
   const prompt: HookReply = {};
   handleHook('qoder', 'UserPromptSubmit', JSON.stringify({ session_id: 'q-1', prompt: 'hi' }), env, prompt);
   assert.deepEqual(prompt, { sessionTitle: 'after' });
-  assert.match(getAdapter('qoder')!.resume!, /--name \{name\}/);
+  assert.doesNotMatch(getAdapter('qoder')!.resume!, /\{name\}/);
 });
 
 test('command naming is offered only to agents without a terminal-free path, from the verified version', () => {
@@ -196,4 +196,40 @@ test('a confirmed command goes only to the verified agent pane and never while i
   assert.throws(() => sendAgentLine(ctx, 'agent', 'copilot', '/rename 新名'), /No single copilot/);
   sendAgentLine(ctx, 'agent', 'kimi', '/title 新名');
   await waitFor(() => existsSync(typed) && readFileSync(typed, 'utf8').includes('/title 新名'), 'line typed into the agent pane');
+});
+
+test('a session Berth created takes the title set in its agent; the later naming holds', (t) => {
+  const sb = sandbox(t), ctx = sb.ctx();
+  const dir = sb.makeDir('proj');
+  for (const name of ['proj', 'taken', 'theirs']) {
+    ctx.tmux.newSession(name, dir, 'sleep 3600');
+    ctx.tmux.setMeta(name, { agent: 'claude', cwd: dir, ...(name === 'theirs' ? {} : { followsTitle: '1' }) });
+  }
+  const names = () => ctx.tmux.listSessions().map((s) => s.name).sort();
+  const hook = (session: string, event: string, payload: Record<string, unknown>) => {
+    const socket = sb.tmux('display-message', '-p', '-t', `=${session}:`, '#{socket_path}').trim();
+    const pane = sb.tmux('display-message', '-p', '-t', `=${session}:`, '#{pane_id}').trim();
+    const reply: HookReply = {};
+    handleHook('claude', event, JSON.stringify(payload), { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane }, reply);
+    return reply;
+  };
+  hook('proj', 'SessionStart', { session_id: 'c-1', source: 'startup' });
+  assert.deepEqual(names(), ['proj', 'taken', 'theirs'], 'no title, no rename');
+  hook('theirs', 'UserPromptSubmit', { session_id: 'c-9', prompt: 'hi', session_title: 'renamed inside' });
+  assert.deepEqual(names(), ['proj', 'taken', 'theirs'], 'a session Berth did not create keeps its name');
+
+  assert.deepEqual(hook('proj', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'hi', session_title: 'v1.2: taken' }), {});
+  assert.deepEqual(names(), ['taken', 'theirs', 'v1-2- taken'], 'what tmux refuses is replaced');
+  hook('v1-2- taken', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'hi', session_title: 'taken' });
+  assert.deepEqual(names(), ['taken', 'taken-2', 'theirs'], 'a name in use is numbered');
+  hook('taken-2', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'again', session_title: 'taken' });
+  assert.deepEqual(names(), ['taken', 'taken-2', 'theirs'], 'a numbered name already follows');
+  assert.equal(ctx.store.newest()?.sessions.some((s) => s.name === 'taken-2' && s.followsTitle), true, 'recovery keeps following');
+
+  rename(ctx, 'taken-2', 'from-berth');
+  assert.deepEqual(hook('from-berth', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'x', session_title: 'set later inside' }), {}, 'the pending rename is dropped');
+  assert.deepEqual(names(), ['set later inside', 'taken', 'theirs']);
+
+  // Binding another conversation needs a verified producer; the live check covers that path.
+  assert.equal(followTitle(ctx, 'set later inside', '', dir), 'proj', 'a conversation without a title returns the default name');
 });

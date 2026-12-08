@@ -333,8 +333,10 @@ session's hooks are not reporting and that restarting it, such as exiting the
 agent and resuming the conversation, loads the current configuration. Only records
 the transcript marks as typed by a person count, including messages queued
 while the agent works; summaries, subagent turns, messages from other agent
-sessions and meta records are the agent's own and are skipped. A transcript
-without that mark is not judged. Berth reads the transcript tail only and
+sessions and meta records are the agent's own and are skipped. Prompts written
+before the session bound the conversation do not count either: an earlier
+process received them, so a conversation resumed in a new session starts without
+the warning. A transcript without that mark is not judged. Berth reads the transcript tail only and
 changes nothing in the agent.
 
 #### Late first-install binding
@@ -422,11 +424,41 @@ rename it, and nothing infers identity from a name. A project, an agent or a
 conversation is recorded on the session or found through its binding, never
 parsed from the name.
 
-A rename reaches an agent's own conversation name by the paths that agent
-offers, declared per adapter. Protocol naming uses the agent's own interface at
+A piece of work has one name wherever it is shown: the side bar, the terminal
+title, `tmux ls` and the agent's own conversation list. The conversation title
+a person set is the source, because the conversation outlives any session that
+runs it and the agent shows the title in places Berth does not reach. The
+session name follows that title; Berth writes a title only when the user names
+the session in Berth. A title the agent generates on its own describes the
+conversation, as the topic does, and is not a name.
+
+- A default session name is a placeholder and is never passed to the agent.
+  Launch naming passes only a name the user chose, and recovery resumes by ID
+  without a name, so neither can replace a title.
+- When an event from the agent carries a title that differs from the session
+  name, Berth renames the session to it, with the same substitutions and
+  numbering as any other name; details show the exact title when the two
+  differ. This covers a title set inside the agent and a session that binds
+  another conversation.
+- When a session binds a different conversation that has no title, the old name
+  no longer describes it, and the session returns to a default name.
+- Whichever naming happened last holds: a rename made in Berth that has not
+  reached the agent is dropped when the agent reports a title changed since.
+- Only sessions Berth created follow a title; a session a launcher or the user
+  created keeps the name its creator gave it. Agents that report no title with
+  their events keep today's behaviour until their evidence is recorded.
+
+Measured with Claude Code 2.1.337 on 2026-12-08: without `--name` the agent
+writes a generated title to the transcript and reports none in its events;
+`/rename` fires no event, and the next `UserPromptSubmit` carries the new
+title; `/clear` carries a set title into the new conversation; `/resume`
+reports the chosen conversation's title in its `SessionStart`.
+
+A rename made in Berth reaches an agent's own conversation name by the paths
+that agent offers, declared per adapter. Protocol naming uses the agent's own interface at
 once (if the agent's service is not running, at its next hook event). Hook
 naming returns the name from the agent's next hook that accepts a title. Launch
-naming passes `{name}` at launch and resume. None of these types into the
+naming passes a name the user chose at launch. None of these types into the
 agent's terminal. Command naming is the fallback for agents with neither
 protocol nor hook naming: after a rename the user is asked, and only on
 confirmation Berth types the agent's own rename command into the pane of the
@@ -441,19 +473,16 @@ a command it may not have. Evidence was checked on 2026-11-08:
 |---|---|---|---|---|---|
 | Claude Code | — | `sessionTitle` from SessionStart (startup, resume, fork) and UserPromptSubmit | `--name` | — | Official hooks reference; 2.1.310 |
 | Codex | App-server `thread/name/set` over the running daemon's control socket | — | — | — | Generated protocol schema and isolated daemon run; 0.166 |
-| Qoder | — | `sessionTitle` from UserPromptSubmit | `--name`, also with `--resume` | — | Hooks docs ("a suggested session title"); 1.0.48 binary |
+| Qoder | — | `sessionTitle` from UserPromptSubmit | `--name` | — | Hooks docs ("a suggested session title"); 1.0.48 binary |
 | OpenCode | — | Berth's plugin applies a returned title through its SDK client (`session.update`, `body.title`) | — | — | Plugin and SDK types; 1.19.5 |
 | Copilot CLI | — | — | — | `/rename {name}` from 1.0.107, at most 100 characters | CLI command reference; SDK `session.name.set` limit. `--name` names only new sessions and is unverified on the recorded 1.0.105 |
 | Kimi Code | — | — | — | `/title {name}` from 2.5.2, at most 200 characters | Kimi Code docs for 2.5.2; `kimi web` is the only title interface and a separate terminal process is not shown to follow |
 | Gemini CLI | — | — | — | — | No title flag, hook field, interface or command; rename requests unshipped; 0.66–0.67 |
 | Cursor Agent | — | — | — | — | Current docs list `/rename`, but the release that added it is unverified; the recorded 2025.09.12 build lacks it |
 
-Naming follows only an explicit rename: binding a conversation never pushes a
-default folder-derived name over the title the agent generates. A rename stays
-pending until a protocol or hook path delivers it; a hook skips the title when
-the conversation already has it, and a title the user sets inside the agent
-afterwards is left alone. A pending rename lives with the live session and is
-not carried through a server loss; launch naming still applies on recovery.
+A rename stays pending until a protocol or hook path delivers it; a hook skips
+the title when the conversation already has it. A pending rename lives with the
+live session and is not carried through a server loss.
 Protocol naming connects only to an agent service that is already running and
 never starts one; failure leaves the rename successful and silent. The control
 socket and its WebSocket transport are not a documented Codex interface, so the
@@ -707,8 +736,8 @@ Users override either per agent in config:
 
 ```toml
 [agents.claude]
-launch = "claude --name {name}"
-resume = "claude --resume {conversation} --name {name}"
+launch = "claude {args}"
+resume = "claude --resume {conversation} {args}"
 
 [agents.codex]
 launch = "codex"
@@ -1906,14 +1935,14 @@ the CLI by Berth. "cmux" means cmux integrates the same interface (commit
 
 | Agent | Launch | Resume | Conversation id source | Status |
 |---|---|---|---|---|
-| Claude Code | `claude --name {name}` | `claude --resume {id}` | `SessionStart` hook (`~/.claude/settings.json`) | Help and native fixture 2.1.310 |
+| Claude Code | `claude`, with `--name {name}` for a name the user chose | `claude --resume {id}` | `SessionStart` hook (`~/.claude/settings.json`) | Help and native fixture 2.1.310 |
 | Codex CLI | `codex` | `codex resume {id}` (id or session name) | `SessionStart` hook (`~/.codex/hooks.json`) | Help 0.166.0; native fixtures 0.162.1 and 0.166.0 |
 | Gemini CLI | `gemini` | `gemini --resume {id}` | `SessionStart` hook (`~/.gemini/settings.json`) | Docs; native fixture 0.66.0 |
 | OpenCode | `opencode` | `opencode --session {id}` | `session.created` / `session.updated` events via a plugin (`~/.config/opencode/plugins/berth.js`) | Docs; cmux; native fixture 1.19.5 |
 | GitHub Copilot CLI | `copilot` | `copilot --resume={id}` | `sessionStart` hook (`~/.copilot/hooks/berth.json`) | Docs; cmux; native fixture 1.0.105 |
 | Cursor CLI | `cursor-agent` | `cursor-agent --resume {id}` | `sessionStart` hook (`~/.cursor/hooks.json`) | Help 2025.09.12; lifecycle hooks added 2026-01-16; native version acceptance pending |
 | Kimi Code | `kimi` | `kimi --session {id}` | `SessionStart` hook (`[[hooks]]` in `~/.kimi-code/config.toml`) | Native 0.31.1: custom-agent recovery, interruption, approval/rejection and provider failure |
-| Qoder CLI | `qodercli --name {name}` | `qodercli --resume {id} --name {name}` | `SessionStart` hook (`~/.qoder/settings.json`) | Help 1.0.48; docs; cmux |
+| Qoder CLI | `qodercli`, with `--name {name}` for a name the user chose | `qodercli --resume {id}` | `SessionStart` hook (`~/.qoder/settings.json`) | Help 1.0.48; docs; cmux |
 | `shell` | user shell | — | — | — |
 
 Every hook receives a JSON payload on stdin and the id is read from

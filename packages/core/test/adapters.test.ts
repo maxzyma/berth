@@ -10,14 +10,14 @@ const BASELINE = ['claude', 'codex', 'gemini', 'opencode', 'copilot', 'cursor', 
 
 /** Expected commands (spec §8). */
 const EXPECTED: Record<string, { launch: string[]; resume: string[] }> = {
-  claude: { launch: ['claude', '--name', 'web'], resume: ['claude', '--resume', 'ID', '--name', 'web'] },
+  claude: { launch: ['claude'], resume: ['claude', '--resume', 'ID'] },
   codex: { launch: ['codex'], resume: ['codex', 'resume', 'ID'] },
   gemini: { launch: ['gemini'], resume: ['gemini', '--resume', 'ID'] },
   opencode: { launch: ['opencode'], resume: ['opencode', '--session', 'ID'] },
   copilot: { launch: ['copilot'], resume: ['copilot', '--resume=ID'] },
   cursor: { launch: ['cursor-agent'], resume: ['cursor-agent', '--resume', 'ID'] },
   kimi: { launch: ['kimi'], resume: ['kimi', '--session', 'ID'] },
-  qoder: { launch: ['qodercli', '--name', 'web'], resume: ['qodercli', '--resume', 'ID', '--name', 'web'] },
+  qoder: { launch: ['qodercli'], resume: ['qodercli', '--resume', 'ID'] },
 };
 
 test('C13 every baseline agent has an adapter with a recorded source', () => {
@@ -54,7 +54,8 @@ test('C13 resume keeps configuring options and drops prompts and session selecto
 
 test('C13 quoting survives values with spaces and quotes', () => {
   const claude = getAdapter('claude')!;
-  const cmd = launchCommand({ adapter: claude, name: "it's", cwd: '/', overrides: {}, extraArgs: ['--add-dir', '/a b'] });
+  const cmd = launchCommand({ adapter: claude, name: "it's", named: true, cwd: '/', overrides: {}, extraArgs: ['--add-dir', '/a b'] });
+  assert.deepEqual(shellSplit(launchCommand({ adapter: claude, name: 'web-2', cwd: '/', overrides: {} })), ['claude'], 'a default name is not passed to the agent');
   assert.deepEqual(shellSplit(cmd), ['claude', '--name', "it's", '--add-dir', '/a b']);
 });
 

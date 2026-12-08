@@ -538,6 +538,12 @@ test('V16 pins persist through the host and follow a rename; Mark as Unread retu
   assert.deepEqual(controller.tree().pinned.map((r) => r.name), ['keep']);
   await controller.rename('keep', 'kept');
   assert.deepEqual([...host.pins], ['kept']);
+  // The core renames a session to follow its conversation title (spec §4.2.1).
+  sb.tmux('rename-session', '-t', '=kept:', 'titled');
+  controller.refresh();
+  assert.deepEqual([...host.pins], ['titled'], 'a pin follows a rename made outside this window');
+  sb.tmux('rename-session', '-t', '=titled:', 'kept');
+  controller.refresh();
   controller.unpin('kept');
   assert.deepEqual([...host.pins], []);
 

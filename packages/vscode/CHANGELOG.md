@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+
+### Names
+
+- A session and its conversation have one name. The title you give a conversation is the source and the session name follows it: after `/rename` in Claude Code the session takes the new title with your next message, and a session that resumes another conversation takes that conversation's title, or returns to its default name when the conversation has none. Renaming in Berth still renames the conversation; whichever naming happened last holds. Pins, unread marks, reminders and open terminals follow the session. This applies to Claude Code sessions Berth creates from this version on.
+- A default session name such as `project-2` is no longer written into the conversation as its title, and recovery no longer passes the session name to the agent, so neither replaces a title you set.
+
+### Fixes
+
+- A conversation resumed in a new session no longer shows the "hooks are not reporting" warning for messages sent before the session existed.
+
 ## 0.5.1
 
 ### Recovery

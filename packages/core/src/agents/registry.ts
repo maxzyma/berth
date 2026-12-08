@@ -62,7 +62,9 @@ export interface Adapter {
    * with neither: an in-session command typed only after the user confirms,
    * offered from the version it was verified on (`since`).
    */
-  naming?: { protocol?: 'codex-app-server'; hook?: { events: string[] }; command?: { line: string; since: string; maxLength: number } };
+  naming?: { protocol?: 'codex-app-server'; hook?: { events: string[]; follows?: boolean }; command?: { line: string; since: string; maxLength: number } };
+  /** Flag that names a new conversation; passed only with a name the user chose (spec §4.2.1). */
+  nameFlag?: string;
   source: string;
 }
 
@@ -81,10 +83,11 @@ export const ADAPTERS: Adapter[] = [
     id: 'claude',
     displayName: 'Claude Code',
     binary: 'claude',
-    launch: 'claude --name {name} {args}',
-    resume: 'claude --resume {conversation} --name {name} {args}',
+    launch: 'claude {args}',
+    resume: 'claude --resume {conversation} {args}',
+    nameFlag: '--name',
     // Hook output `sessionTitle` (SessionStart, UserPromptSubmit), documented; verified with 2.1.310.
-    naming: { hook: { events: ['SessionStart', 'UserPromptSubmit'] } },
+    naming: { hook: { events: ['SessionStart', 'UserPromptSubmit'], follows: true } },
     keep: {
       '--model': true,
       '--permission-mode': true,
@@ -219,8 +222,9 @@ export const ADAPTERS: Adapter[] = [
     id: 'qoder',
     displayName: 'Qoder CLI',
     binary: 'qodercli',
-    launch: 'qodercli --name {name} {args}',
-    resume: 'qodercli --resume {conversation} --name {name} {args}',
+    launch: 'qodercli {args}',
+    resume: 'qodercli --resume {conversation} {args}',
+    nameFlag: '--name',
     // UserPromptSubmit output `sessionTitle` (docs: "a suggested session title"); read from 1.0.48.
     naming: { hook: { events: ['UserPromptSubmit'] } },
     keep: { '--model': true, '--yolo': false, '--permission-mode': true, '--dangerously-skip-permissions': false, '--allowed-mcp-server-names': true, '--tools': 'many', '--allowed-tools': true, '--disallowed-tools': true, '--mcp-config': true, '--strict-mcp-config': false, '--setting-sources': true },

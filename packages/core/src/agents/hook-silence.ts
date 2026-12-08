@@ -66,13 +66,15 @@ export function lastClaudePrompts(file: string, count: number): { at: string; to
  * Whether a live Claude Code session's hooks have stopped reporting: its transcript
  * holds a settled prompt the hooks never reported as the subtitle (spec §4.2).
  */
-export function claudeHooksSilent(cwd: string, conversation: string, topic: string, env: NodeJS.ProcessEnv, now = Date.now()): boolean {
+export function claudeHooksSilent(cwd: string, conversation: string, topic: string, env: NodeJS.ProcessEnv, boundAt = '', now = Date.now()): boolean {
   if (!/^[a-zA-Z0-9_-]+$/.test(conversation)) return false;
   const root = agentRoot('claude', env);
   for (const encoded of new Set([cwd.replace(/[^A-Za-z0-9]/g, '-'), cwd.replace(/\//g, '-')])) {
     const file = join(root, 'projects', encoded, `${conversation}.jsonl`);
     if (!existsSync(file)) continue;
-    const [latest, previous] = lastClaudePrompts(file, 2);
+    // A prompt from before this session bound the conversation went to an earlier process.
+    const bound = Date.parse(boundAt) || 0;
+    const [latest, previous] = lastClaudePrompts(file, 2).filter((prompt) => Date.parse(prompt.at) > bound);
     if (!latest || latest.topic === topic) return false;
     const settled = (prompt?: { at: string }) => !!prompt && now - Date.parse(prompt.at) > SETTLE_MS;
     // A prompt just sent may still be on its way; then the one before it must have been reported.

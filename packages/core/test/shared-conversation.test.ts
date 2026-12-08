@@ -35,7 +35,7 @@ test('the Berth session whose binding changed last keeps a shared agent conversa
   rename(ctx, 'second', 'second-2');
   assert.equal(ctx.tmux.listSessions().find((s) => s.name === 'second-2')?.meta.nameSync, undefined, 'only the keeper receives rename naming');
   rename(ctx, 'first', 'first-2');
-  assert.equal(ctx.tmux.listSessions().find((s) => s.name === 'first-2')?.meta.nameSync, '1');
+  assert.equal(ctx.tmux.listSessions().find((s) => s.name === 'first-2')?.meta.nameSync, 'first');
 });
 
 test('a stopped Berth session whose agent conversation now runs live elsewhere is dropped from listing and recovery', (t) => {

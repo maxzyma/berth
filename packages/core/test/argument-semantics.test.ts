@@ -41,7 +41,7 @@ test('CR27 discarded option values cannot grant permission on resume', () => {
 
 test('CR28 explicit MCP restriction survives exact-ID recovery', () => {
   const command = resumeCommand({ adapter: claude, name: 'job', cwd: '/', overrides: {}, conversation: 'exact', originalArgv: 'claude --strict-mcp-config --mcp-config only.json' });
-  assert.deepEqual(shellSplit(command!), ['claude', '--resume', 'exact', '--name', 'job', '--strict-mcp-config', '--mcp-config', 'only.json']);
+  assert.deepEqual(shellSplit(command!), ['claude', '--resume', 'exact', '--strict-mcp-config', '--mcp-config', 'only.json']);
   assert.equal(recoveryOptionsRequired('claude', 'claude --future-restriction', true), true, 'unrecognized restrictions require review');
 });
 

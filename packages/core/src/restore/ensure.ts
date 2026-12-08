@@ -65,7 +65,7 @@ function rebuild(ctx: Context, s: SnapshotSession): RestoreResult {
     ctx.tmux.setMeta(s.name, {
       profile: profile ? JSON.stringify(profile) : undefined,
       agent: s.agent, cwd: s.cwd, argv: s.argv, argvVerified: s.argvVerified ? '1' : undefined, restoreSource: recordIdentity(s),
-      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace,
+      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined,
       ...(s.agent === 'shell' ? {} : {
         recovery: adapter.events.start.length ? 'requested' : 'unconfirmed',
         recoveryAt: String(Date.now()),

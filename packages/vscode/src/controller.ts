@@ -109,6 +109,7 @@ export class Controller {
 
   acceptInventory(next: SessionRow[], branches?: ReadonlyMap<string, string>): { tree: TreeView; transitions: Transition[] } {
     if (branches) this.branches = new Map(branches);
+    this.followRenames(next);
     const changed = transitions(this.rows, next);
     this.rows = next;
     const listed = new Set(next.map((row) => row.name));
@@ -126,6 +127,7 @@ export class Controller {
 
   /** Membership is authoritative; sampled activity waits for full inspection. */
   acceptKnownSessions(next: SessionRow[]): TreeView {
+    this.followRenames(next);
     const previous = new Map(this.rows.map(row => [row.name, row]));
     this.rows = next.map(row => {
       const prior = previous.get(row.name);
@@ -368,6 +370,20 @@ export class Controller {
 
   async rename(from: string, to: string): Promise<void> {
     await this.renameSession(from, to);
+    this.moved(from, to);
+  }
+
+  /** A session the core renamed to follow its conversation title keeps what this window holds by name (spec §4.2.1). */
+  private followRenames(next: readonly SessionRow[]): void {
+    const names = new Set(next.map((row) => row.name));
+    for (const prior of this.rows) {
+      if (!prior.id || names.has(prior.name)) continue;
+      const now = next.find((row) => row.id === prior.id);
+      if (now) this.moved(prior.name, now.name);
+    }
+  }
+
+  private moved(from: string, to: string): void {
     this.host.renameSession?.(from, to);
     if (this.unread.delete(from)) this.unread.add(to);
     const reminder = this.host.reminders?.().get(from);

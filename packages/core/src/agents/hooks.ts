@@ -13,6 +13,7 @@ import { createContext } from '../context.js';
 import { discover, hookOwner, processes, sessionProducers, PRODUCER_CHANGED, BINDING_UNVERIFIED } from '../registry/discover.js';
 import { snapshotQuietly } from '../snapshot/take.js';
 import { nameConversation } from './naming.js';
+import { followTitle } from '../registry/sessions.js';
 import { requireAdapter } from './commands.js';
 import { getAdapter, stateForEvent, type Adapter } from './registry.js';
 import { inspectHooks, inspectHookTarget, type HookTarget } from './hook-health.js';
@@ -246,10 +247,19 @@ export function handleHook(agentId: string, event: string, stdin: string, env = 
       });
       if (meta.state !== undefined) presentState(tmux, session, meta.state, { note: meta.note });
       // Hook naming (spec §4.2.1): a pending rename rides on the next hook that accepts a title.
-      if (live.meta.nameSync && adapter.naming?.hook?.events.includes(event)
+      const titled = adapter.naming?.hook?.events.includes(event);
+      const title = typeof payload.session_title === 'string' ? payload.session_title : '';
+      // A title set in the agent since the rename was made is the later naming, and holds.
+      const superseded = !!title && title !== session && title !== live.meta.nameSync;
+      if (live.meta.nameSync && titled && !superseded
         && (event !== 'SessionStart' || TITLE_SOURCES.includes(String(payload.source ?? 'startup')))) {
-        if (payload.session_title !== session) reply.sessionTitle = session;
+        if (title !== session) reply.sessionTitle = session;
         tmux.setMeta(session, { nameSync: '' });
+      } else if (titled && adapter.naming?.hook?.follows && live.meta.followsTitle && (!live.meta.nameSync || superseded)) {
+        // The session name follows the title a person set (spec §4.2.1).
+        const rebound = !!meta.conversation && !!live.meta.conversation && meta.conversation !== live.meta.conversation;
+        if (superseded) tmux.setMeta(session, { nameSync: '' });
+        if (title || rebound) followTitle(ctx, session, title, live.meta.cwd ?? String(payload.cwd ?? ''));
       }
       // A new conversation id must reach the snapshot before any reboot.
       if (meta.conversation || (confirmsExisting && (profile || live.meta.bindingIssue === PRODUCER_CHANGED || live.meta.bindingIssue === BINDING_UNVERIFIED))) {

@@ -58,6 +58,8 @@ test('a live Claude session whose transcript has an unreported prompt carries ho
   const work = () => list(ctx).find((row) => row.name === 'work');
 
   transcript('Newer question', 10);
+  assert.equal(work()?.hooksSilent, undefined, 'a prompt from before the binding went to an earlier process');
+  ctx.tmux.setMeta('work', { boundAt: new Date(Date.now() - 3_600_000).toISOString() });
   assert.equal(work()?.hooksSilent, true, 'a prompt the hooks never reported');
   transcript('Newer question', 0.5);
   assert.equal(work()?.hooksSilent, undefined, 'a recent prompt may still be on its way');

@@ -66,7 +66,7 @@ function collectSnapshot(ctx: Context, now: Date, forget: readonly string[], pen
     if (!s.meta.agent || collisions.has(s.name)) continue;
     const cwd = s.meta.cwd ?? s.path;
     const conversation = s.meta.conversation ?? '';
-    sessions.push({ profile: readProfile(s.meta.agent, s.meta.profile), ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited), ...(s.meta.ownerWorkspace ? { ownerWorkspace: s.meta.ownerWorkspace } : {}), name: s.name, cwd, agent: s.meta.agent, argv: s.meta.argv ?? '', argvVerified: s.meta.argvVerified === '1', conversation, origin: s.meta.origin ?? 'none', serverStart: s.serverStart, sessionId: s.sessionId, ...(s.meta.bindingIssue ? { bindingIssue: s.meta.bindingIssue } : {}) });
+    sessions.push({ profile: readProfile(s.meta.agent, s.meta.profile), ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited), ...(s.meta.ownerWorkspace ? { ownerWorkspace: s.meta.ownerWorkspace } : {}), ...(s.meta.followsTitle ? { followsTitle: true } : {}), name: s.name, cwd, agent: s.meta.agent, argv: s.meta.argv ?? '', argvVerified: s.meta.argvVerified === '1', conversation, origin: s.meta.origin ?? 'none', serverStart: s.serverStart, sessionId: s.sessionId, ...(s.meta.bindingIssue ? { bindingIssue: s.meta.bindingIssue } : {}) });
     // Only the Berth session that keeps a shared agent conversation recovers it (spec §4.2).
     const share = shared.get(s.name);
     const saved = sessions[sessions.length - 1];

@@ -20,6 +20,8 @@ export interface SnapshotSession extends RecoveryStatus {
   profile?: AgentProfile;
   bindingIssue?: string;
   ownerWorkspace?: string;
+  /** Berth created the session, so its name follows the conversation title (spec §4.2.1). */
+  followsTitle?: boolean;
 }
 
 export interface Snapshot {

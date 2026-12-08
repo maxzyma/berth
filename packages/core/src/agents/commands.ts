@@ -51,6 +51,8 @@ export interface CommandInput {
   adapter: Adapter;
   name: string;
   cwd: string;
+  /** The user chose the name, so the conversation takes it (spec §4.2.1). */
+  named?: boolean;
   /** Extra arguments for a fresh launch, already split. */
   extraArgs?: string[];
   overrides: Record<string, AgentOverride>;
@@ -58,7 +60,8 @@ export interface CommandInput {
 
 export function launchCommand(input: CommandInput): string {
   const tpl = template(input.adapter, 'launch', input.overrides) ?? '';
-  const args = (input.extraArgs ?? []).map(shellQuote).join(' ');
+  const flag = input.named && input.adapter.nameFlag && !tpl.includes('{name}') ? [input.adapter.nameFlag, input.name] : [];
+  const args = [...flag, ...(input.extraArgs ?? [])].map(shellQuote).join(' ');
   return renderTemplate(tpl, { name: input.name, cwd: input.cwd, args });
 }
 

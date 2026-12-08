@@ -47,6 +47,8 @@ export interface SessionRow extends RecoveryStatus {
   attachedClients: number;
   connections?: ConnectionInfo[];
   conversationTitle?: string;
+  /** The tmux session across renames, within one server lifetime. */
+  id?: string;
   bindingIssue?: string;
   ownerWorkspace?: string;
   live: boolean;
@@ -81,9 +83,10 @@ export function list(ctx: Context): SessionRow[] {
   const meta = new Map(live.map((s) => [s.name, s.meta]));
   const shared = sharedConversations(live);
   const silent = (row: SessionRow) => row.agent === 'claude' && row.hooks === 'installed' && !!row.conversation && !!row.profile
-    && claudeHooksSilent(row.cwd, row.conversation, meta.get(row.name)?.topic ?? '', profileEnvironment('claude', row.profile, ctx.env));
+    && claudeHooksSilent(row.cwd, row.conversation, meta.get(row.name)?.topic ?? '', profileEnvironment('claude', row.profile, ctx.env), meta.get(row.name)?.boundAt);
   const rows: SessionRow[] = live.map((s) => ({
     name: s.name,
+    id: `${s.serverStart}${s.sessionId}`,
     profile: readProfile(s.meta.agent ?? '', s.meta.profile),
     ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited),
     managed: Boolean(s.meta.agent),
@@ -215,7 +218,7 @@ function createLocked(ctx: Context, options: NewOptions): string {
   if (ctx.tmux.hasSession(name) || ctx.store.newest()?.sessions.some((saved) => saved.name === name && !wasClosed(ctx, saved))) {
     throw new BerthError(`session name is already reserved: ${name}; resume or forget the stopped conversation first`, ExitCode.usage);
   }
-  const command = launchCommand({ adapter, name, cwd: options.cwd, extraArgs: options.extraArgs, overrides: ctx.config.agents });
+  const command = launchCommand({ adapter, name, named: !!options.name, cwd: options.cwd, extraArgs: options.extraArgs, overrides: ctx.config.agents });
   const origin = checkOrigin(options.origin ?? 'none');
   if (!usableDirectory(options.cwd)) throw new BerthError('Choose an existing accessible folder.', ExitCode.usage);
   const profile = adapter.id === 'shell' ? undefined : captureProfile(adapter.id, ctx.env);
@@ -228,6 +231,7 @@ function createLocked(ctx: Context, options: NewOptions): string {
       argv: command, argvVerified: '1',
       origin,
       ownerWorkspace: options.ownerWorkspace,
+      followsTitle: '1',
     });
     ctx.tmux.setTitle(name);
     if (options.agent !== 'shell') ctx.tmux.keepFailedPane(name);
@@ -348,7 +352,24 @@ function renameLocked(ctx: Context, from: string, to: string): void {
   // The agent's own conversation name follows by protocol or its next hook (spec §4.2.1),
   // only from the Berth session that keeps a shared agent conversation (spec §4.2).
   const share = sharedConversations(ctx.tmux.listSessions()).get(to);
-  if (namesConversations(live.meta.agent) && (!share || share.keeper === to)) ctx.tmux.setMeta(to, { nameSync: '1' });
+  // The pending rename remembers the name it replaced, to tell a later title set in the agent.
+  if (namesConversations(live.meta.agent) && (!share || share.keeper === to)) ctx.tmux.setMeta(to, { nameSync: from });
+}
+
+/**
+ * The session takes the title a person gave its conversation, or a default
+ * name when the conversation has none (spec §4.2.1). Returns the name in use.
+ */
+export function followTitle(ctx: Context, session: string, title: string, cwd: string): string {
+  const base = title ? (sessionNameIssue(title) ? suggestSessionName(title) : title) : sanitizeName(basename(cwd));
+  // A numbered form of the same name already follows it.
+  if (session === base || (session.startsWith(`${base}-`) && /^\d+$/.test(session.slice(base.length + 1)))) return session;
+  const taken = new Set([...ctx.tmux.listSessions(), ...(ctx.store.newest()?.sessions ?? [])].map((s) => s.name));
+  let to = base;
+  for (let n = 2; taken.has(to); n++) to = `${base}-${n}`;
+  renameLocked(ctx, session, to);
+  ctx.tmux.setMeta(to, { nameSync: '' });
+  return to;
 }
 
 /** Intentional end must not be mistaken for the last server disappearing. */
