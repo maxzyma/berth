@@ -37,3 +37,21 @@ this build's hook as the only Berth hook and the switch on:
 - Only Claude Code has a generated title; other agents show a set title or the
   session name.
 - The VS Code integration suite was not run.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/48108360761)
+for tag `v0.5.3` passed on its second attempt. On the first, the macOS 15 job
+was cancelled after 15 minutes without starting: GitHub reported that no hosted
+macOS arm64 runner acquired it; the other platforms passed and nothing was
+published. On the second, on macOS 15 and macOS 15 Intel, 447 tests passed, 11
+opt-in tests skipped, zero failures; the Linux and Windows jobs also passed.
+npm `latest`, [GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.5.3)
+and the VS Code Marketplace publish 0.5.3. `scripts/verify-release.mjs` found
+the npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 215 published files found nothing. The official VSIX is
+installed locally, with all 33 extension payload files matching the archive
+(ignoring VS Code's installation metadata). It was published with the items
+under *Not verified* still open. See the
+[publication receipt](assets/code-review/release-0.5.3.json).
