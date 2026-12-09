@@ -28,3 +28,19 @@ writer dropped (spec §5.3).
 - The terminal title shows a generated title only from the event after the
   agent has written it; on a first reply it was still the session name.
 - The VS Code integration suite was not run.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/48296701358)
+for tag `v0.5.4` passed on its first attempt: on macOS 15 and macOS 15 Intel,
+449 tests passed, 11 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. npm `latest`, [GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.5.4)
+and the VS Code Marketplace publish 0.5.4. `scripts/verify-release.mjs` found
+the npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 215 published files found nothing. The official VSIX is
+installed locally, with all 33 extension payload files matching the archive
+(ignoring VS Code's installation metadata). It was published before the
+converted places were seen in a real window, and with the items under
+*Not verified* still open. See the
+[publication receipt](assets/code-review/release-0.5.4.json).
