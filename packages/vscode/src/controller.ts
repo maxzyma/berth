@@ -276,7 +276,7 @@ export class Controller {
   private ensureAvailable(name: string): void {
     if (this.ctx.tmux.hasSession(name)) return;
     const result = ensure(this.ctx, { session: name, lockTimeoutMs: LOCK_WAIT_MS })[0];
-    if (!this.ctx.tmux.hasSession(name)) throw new Error(`${name}: ${result?.detail ?? result?.outcome ?? 'Session no longer exists. Refresh the list.'}`);
+    if (!this.ctx.tmux.hasSession(name)) throw new Error(`${this.row(name)?.label ?? name}: ${result?.detail ?? result?.outcome ?? 'Session no longer exists. Refresh the list.'}`);
   }
 
   private attached(name: string): void {
@@ -442,7 +442,7 @@ export class Controller {
     this.host.saveReminders?.(new Map(reminders.filter(([name]) => !due.includes(name))));
     for (const name of due) {
       this.unread.add(name);
-      this.host.notify({ name, state: 'reminder', note: '' });
+      this.host.notify({ name, label: this.row(name)?.label, state: 'reminder', note: '' });
     }
     return due;
   }

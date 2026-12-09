@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Controller, type Host, type TerminalRole } from '../src/controller.js';
-import { sessionChoices, buildTree, defaultFolder, explorerTarget, shortPath, launcherPicksAgent, nextAttention, orderAgents, placeOf, relativeToWorkspace, renderLauncher, sessionNameProblem, type Transition } from '../src/model.js';
+import { sessionChoices, buildTree, defaultFolder, explorerTarget, shortPath, launcherPicksAgent, nextAttention, orderAgents, placeOf, relativeToWorkspace, renderLauncher, sessionNameProblem, transitions, type Transition } from '../src/model.js';
 import { reminderChoices } from '../src/reminders.js';
 import { layoutChanges, staleProgressDescription, withoutProgressDescription } from '../src/layoutSettings.js';
 import { hoverDelay } from '../src/model.js';
@@ -596,7 +596,7 @@ test('V16 a reminder marks its session unread and notifies once when due, follow
   assert.deepEqual([...host.reminderTimes.keys()], ['later-2'], 'a session no longer listed drops its reminder');
 
   controller.fireDueReminders(now + 60_000);
-  assert.deepEqual(host.notified, [{ name: 'later-2', state: 'reminder', note: '' }]);
+  assert.deepEqual(host.notified, [{ name: 'later-2', label: 'later-2', state: 'reminder', note: '' }]);
   assert.ok(controller.unread.has('later-2'));
   assert.equal(host.reminderTimes.size, 0);
   controller.fireDueReminders(now + 120_000);
@@ -1169,4 +1169,16 @@ test('the hover delay follows VS Code until Berth has its own value', () => {
   assert.equal(hoverDelay(0, 1500), 0);
   assert.equal(hoverDelay(-5, 1500), 1500, 'an invalid value falls back to VS Code');
   assert.equal(hoverDelay(undefined, 'x'), 500, 'an unreadable VS Code value falls back to its non-macOS default');
+});
+
+test('V1 every place that names a session uses the label the core computed (spec §4.4)', () => {
+  const base = { name: 'proj-3', managed: true, agent: 'claude', cwd: '/workspace', conversation: 'c', origin: 'vscode', state: 'done', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const };
+  const titled = { ...base, label: 'the real title', conversationTitle: 'the real title' };
+  const hover = (row: typeof base & { label?: string }) => buildTree([row], { here: new Set(), unread: new Set(), branch: () => '' }).groups[0].rows[0].hover.map((line) => line.text);
+  assert.deepEqual(hover(titled).slice(0, 2), ['the real title', 'Session: proj-3'], 'the title leads and the session name is a detail');
+  assert.equal(hover(titled).some((text) => text.startsWith('Conversation:')), false, 'the title is not repeated');
+  assert.equal(hover(base)[0], 'proj-3');
+  assert.equal(hover(base).some((text) => text.startsWith('Session:')), false);
+  assert.deepEqual(sessionChoices([titled]).map((c) => [c.label, c.session, c.detail]), [['the real title', 'proj-3', 'proj-3 · /workspace']]);
+  assert.deepEqual(transitions([{ ...titled, state: 'working' }], [titled]).map((t) => [t.name, t.label]), [['proj-3', 'the real title']]);
 });

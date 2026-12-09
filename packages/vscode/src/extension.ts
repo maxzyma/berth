@@ -96,11 +96,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     create: () => vscode.commands.executeCommand('berth.applyLayout'),
   });
   // A stopped session whose folder is gone cannot be opened: say why and offer what can be done (spec §5.4).
+  /** What the user sees a session called (spec §4.4); the name stays its address. */
+  const called = (name: string): string => controller.row(name)?.label ?? name;
   const show = async (name: string): Promise<void> => {
     const row = controller.row(name);
     if (row && !row.live && row.cwdMissing) {
       const repair = 'Choose Recovery Folder…', forget = 'Forget Session…';
-      const picked = await vscode.window.showWarningMessage(`${name} cannot be restored: its folder no longer exists (${row.cwd}).`, repair, forget);
+      const picked = await vscode.window.showWarningMessage(`${called(name)} cannot be restored: its folder no longer exists (${row.cwd}).`, repair, forget);
       if (picked) await vscode.commands.executeCommand(picked === repair ? 'berth.recoveryFolder' : 'berth.forget', { session: name });
       return;
     }
@@ -321,7 +323,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const row = (await sampleSessions(cli, ctx.env)).find(row => row.name === name);
     if (!row) throw new Error('Session no longer exists. Refresh the list.');
     const picked = await vscode.window.showQuickPick(recoveryCheckItems(row, findings), {
-      title: `Recovery readiness: ${name}`, matchOnDetail: true,
+      title: `Recovery readiness: ${called(name)}`, matchOnDetail: true,
       placeHolder: 'Review the findings. Select a repair action where available.',
     });
     if (picked?.action === 'hooks' && row.profile) await installHooks(row.agent, row.profile);
@@ -421,7 +423,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   command('berth.detach', guarded((name) => controller.detach(name)));
   command('berth.rename', guarded(async (name) => {
-    const to = await vscode.window.showInputBox({ prompt: `Rename ${name}`, value: name, validateInput: sessionNameProblem });
+    // A generated title is not a name to start from.
+    const to = await vscode.window.showInputBox({ prompt: `Rename ${called(name)}`, value: controller.row(name)?.labelGenerated ? name : called(name), validateInput: sessionNameProblem });
     if (!to || to === name) return;
     await controller.rename(name, to);
     // Command naming (spec §4.2.1): only for agents without a terminal-free path, typed after the user confirms.
@@ -435,14 +438,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (send) controller.sendAgentLine(to, adapter.id, line);
   }));
   command('berth.recoveryFolder', guarded(async (name, arg) => {
-    const chosen = await vscode.window.showOpenDialog({ title: `Choose recovery folder for ${name}`, canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Use Folder' });
+    const chosen = await vscode.window.showOpenDialog({ title: `Choose recovery folder for ${called(name)}`, canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Use Folder' });
     if (!chosen?.[0]) return;
     controller.relocateRecovery(name, chosen[0].fsPath);
     if ((arg as { resumeAfterRepair?: boolean } | undefined)?.resumeAfterRepair !== false) await controller.show(name);
   }));
   command('berth.recoveryOptions', guarded(async (name, arg) => {
     const options = await vscode.window.showInputBox({
-      title: `Review recovery options for ${name}`,
+      title: `Review recovery options for ${called(name)}`,
       prompt: 'Enter supported agent options with shell quoting. Leave empty to use agent defaults.',
       placeHolder: '--model <model> — quote values containing spaces',
       validateInput: (value) => { try { shellSplit(value); return undefined; } catch (error) { return (error as Error).message; } },
@@ -452,17 +455,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if ((arg as { resumeAfterRepair?: boolean } | undefined)?.resumeAfterRepair !== false) await controller.show(name);
   }));
   command('berth.recoveryProfile', guarded(async (name, arg) => {
-    const chosen = await vscode.window.showOpenDialog({ title: `Choose agent profile for ${name}`, canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Use Agent Profile' });
+    const chosen = await vscode.window.showOpenDialog({ title: `Choose agent profile for ${called(name)}`, canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Use Agent Profile' });
     if (!chosen?.[0]) return;
     controller.setRecoveryProfile(name, chosen[0].fsPath);
     if ((arg as { resumeAfterRepair?: boolean } | undefined)?.resumeAfterRepair !== false) await controller.show(name);
   }));
   command('berth.retryRecovery', guarded(async (name) => {
-    const choice = await vscode.window.showWarningMessage(`Retry recovery for ${name}? This ends the current attempt and resumes its saved conversation ID.`, { modal: true }, 'Retry Recovery');
+    const choice = await vscode.window.showWarningMessage(`Retry recovery for ${called(name)}? This ends the current attempt and resumes its saved conversation ID.`, { modal: true }, 'Retry Recovery');
     if (choice === 'Retry Recovery') await controller.retryRecovery(name);
   }));
   command('berth.kill', guarded(async (name) => {
-    const ok = await vscode.window.showWarningMessage(`Kill session ${name}? The agent process ends.`, { modal: true }, 'Kill');
+    const ok = await vscode.window.showWarningMessage(`Kill session ${called(name)}? The agent process ends.`, { modal: true }, 'Kill');
     if (ok === 'Kill') controller.kill(name);
   }));
   const launcher = () => vscode.workspace.getConfiguration('berth').get<string>('customLauncher', '');
@@ -483,12 +486,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   command('berth.pin', guarded((name) => controller.pin(name)));
   command('berth.unpin', guarded((name) => controller.unpin(name)));
   command('berth.remindLater', guarded(async (name) => {
-    const choice = await vscode.window.showQuickPick(reminderChoices(new Date()), { title: `Remind Me About ${name}`, placeHolder: 'When should this session come back to your attention?' });
+    const choice = await vscode.window.showQuickPick(reminderChoices(new Date()), { title: `Remind Me About ${called(name)}`, placeHolder: 'When should this session come back to your attention?' });
     if (choice) controller.remind(name, choice.at);
   }));
   command('berth.cancelReminder', guarded((name) => controller.cancelReminder(name)));
   command('berth.forget', guarded(async (name) => {
-    const ok = await vscode.window.showWarningMessage(`Forget ${name}? It will not be restored.`, { modal: true }, 'Forget');
+    const ok = await vscode.window.showWarningMessage(`Forget ${called(name)}? It will not be restored.`, { modal: true }, 'Forget');
     if (ok === 'Forget') controller.forget(name);
   }));
   command('berth.installHooks', async (arg: unknown) => {

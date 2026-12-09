@@ -4,7 +4,7 @@ import { nameCollision } from './identity.js';
 import { watchClosures, closure } from './lifecycle.js';
 import { recoveryStatus } from '../restore/status.js';
 import type { Context } from '../context.js';
-import type { SnapshotSession, StoredSnapshot } from './store.js';
+import { KNOWN_FIELDS, type SnapshotSession, type StoredSnapshot } from './store.js';
 import { withLock } from '../restore/lock.js';
 import { discover } from '../registry/discover.js';
 
@@ -69,8 +69,11 @@ function collectSnapshot(ctx: Context, now: Date, forget: readonly string[], pen
     sessions.push({ profile: readProfile(s.meta.agent, s.meta.profile), ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited), ...(s.meta.ownerWorkspace ? { ownerWorkspace: s.meta.ownerWorkspace } : {}), ...(s.meta.followsTitle ? { followsTitle: true } : {}), ...(s.meta.sid ? { sid: s.meta.sid } : {}), name: s.name, cwd, agent: s.meta.agent, argv: s.meta.argv ?? '', argvVerified: s.meta.argvVerified === '1', conversation, origin: s.meta.origin ?? 'none', serverStart: s.serverStart, sessionId: s.sessionId, ...(s.meta.bindingIssue ? { bindingIssue: s.meta.bindingIssue } : {}) });
     // Only the Berth session that keeps a shared agent conversation recovers it (spec §4.2).
     const share = shared.get(s.name);
-    const saved = sessions[sessions.length - 1];
-    if (share && share.keeper !== s.name && !saved.bindingIssue) sessions[sessions.length - 1] = { ...saved, bindingIssue: sharedConversationIssue(share.keeper) };
+    // A record is rewritten from live state; what a newer Berth recorded for this session is kept (spec §5.3).
+    const before = previous?.sessions.find((old) => !!old.sessionId && old.serverStart === s.serverStart && old.sessionId === s.sessionId);
+    const unknown = Object.fromEntries(Object.entries(before ?? {}).filter(([key]) => !KNOWN_FIELDS.has(key)));
+    const saved = { ...unknown, ...sessions[sessions.length - 1] };
+    sessions[sessions.length - 1] = share && share.keeper !== s.name && !saved.bindingIssue ? { ...saved, bindingIssue: sharedConversationIssue(share.keeper) } : saved;
   }
   const liveConversations = new Set(live.map((s) => conversationKey(s.meta.agent, s.meta.conversation)).filter(Boolean));
   const liveNames = new Set(live.filter((s) => !collisions.has(s.name)).map((s) => s.name));

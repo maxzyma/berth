@@ -4,6 +4,8 @@ import { handleHook } from '../src/agents/hooks.js';
 import { ensure, retryRecovery, relocateRecovery } from '../src/restore/ensure.js';
 import { end, list } from '../src/registry/sessions.js';
 import { sandbox, killServer, waitFor } from './helpers.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 function saved(sb: ReturnType<typeof sandbox>) {
   sb.cli('new', 'claude', '--cwd', sb.makeDir('project'), '--name', 'saved');
@@ -153,4 +155,29 @@ test('A resumed pane is kept on any exit only briefly, with no hook arriving', a
   ctx.tmux.keepEarlyExit('saved', 1);
   await waitFor(() => option() === 'failed', 'tmux narrowing the option');
   assert.equal(list(ctx)[0].recovery, 'requested');
+});
+
+test('Versions share one snapshot: unknown fields are kept, and a dropped identity is found in an earlier snapshot', (t) => {
+  const sb = sandbox(t);
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('project'), '--name', 'saved');
+  sb.cli('stamp', '--session', 'saved', 'conversation=expected');
+  const ctx = sb.ctx();
+  const sid = ctx.store.newest()!.sessions[0].sid;
+  assert.ok(sid);
+  const rewrite = (change: (record: Record<string, unknown>) => Record<string, unknown>) => {
+    const file = join(ctx.store.newest()!.dir, 'sessions.json');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...data, sessions: data.sessions.map(change) }));
+  };
+  // A newer Berth recorded something this version does not know.
+  rewrite((record) => ({ ...record, fromNewer: 'kept' }));
+  sb.cli('stamp', '--session', 'saved', 'topic=changed');
+  assert.equal(sb.cli('snapshot').status, 0);
+  assert.equal((ctx.store.newest()!.sessions[0] as unknown as Record<string, unknown>).fromNewer, 'kept');
+  // An older Berth rewrote the newest snapshot without the identity.
+  rewrite(({ sid: _dropped, ...record }) => record);
+  assert.equal(ctx.store.newest()!.sessions[0].sid, undefined);
+  killServer(sb);
+  assert.equal(ensure(ctx)[0].outcome, 'resume-requested');
+  assert.equal(ctx.tmux.listSessions()[0].meta.sid, sid, 'restore recovers the identity');
 });

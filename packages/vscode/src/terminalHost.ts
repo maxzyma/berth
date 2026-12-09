@@ -256,7 +256,8 @@ export class TerminalHost implements Host {
   }
 
   notify(t: Transition): void {
-    const text = t.state === 'waiting' ? `${t.name} is waiting for you` : t.state === 'reminder' ? `Reminder: ${t.name}` : `${t.name} finished`;
+    const called = t.label ?? t.name;
+    const text = t.state === 'waiting' ? `${called} is waiting for you` : t.state === 'reminder' ? `Reminder: ${called}` : `${called} finished`;
     const detail = t.note ? `: ${t.note}` : '';
     const activePid = this.activeTerminalPid();
     const current = activePid !== undefined && this.sessionsByPid.get(activePid) === t.name;

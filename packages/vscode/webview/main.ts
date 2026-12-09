@@ -281,7 +281,7 @@ class BerthSessions extends LitElement {
   private card(row: RowView, level: number, focused: boolean, dropMark: string): TemplateResult {
     const context: MenuContext = { webviewSection: 'session', session: row.name, berthItem: row.contextValue };
     const selected = this.selectedSession === row.name;
-    const words = [row.name, row.pinned ? 'pinned' : '', row.folder ? `in ${row.folder}` : '', row.reminder ? 'reminder pending' : '', row.hooksSilent ? 'hooks not reporting' : '', row.sharedWith?.length ? 'agent conversation shared' : '', row.hover.find(line => line.kind === 'title')?.sub, row.agent ? `${STATE_WORDS[row.icon]}` : STATE_WORDS.unmanaged, row.subtitle, row.details, row.active ? 'Active terminal' : ''].filter(Boolean).join(', ');
+    const words = [row.label, row.pinned ? 'pinned' : '', row.folder ? `in ${row.folder}` : '', row.reminder ? 'reminder pending' : '', row.hooksSilent ? 'hooks not reporting' : '', row.sharedWith?.length ? 'agent conversation shared' : '', row.hover.find(line => line.kind === 'title')?.sub, row.agent ? `${STATE_WORDS[row.icon]}` : STATE_WORDS.unmanaged, row.subtitle, row.details, row.active ? 'Active terminal' : ''].filter(Boolean).join(', ');
     return html`<div
       class="row card ${dropMark} level-${level} state-${row.icon} ${row.attention ? `attention-${row.attention}` : ''} ${selected ? 'selected' : ''} ${row.active ? 'terminal-active' : ''}"
       id=${`s:${row.name}`}

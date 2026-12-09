@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.4
+
+### Preview, off by default
+
+- With `unified_names = true`, every place Berth for VS Code names a session now shows the same label as its row: details, the session picker, notifications, prompts and confirmations. Details add the session name on its own line when it differs, and the rename prompt starts from the title.
+
+### Recovery
+
+- Versions of Berth that share one snapshot no longer drop each other's fields: rewriting a session's record keeps what a newer Berth recorded there. A session whose identity an older Berth dropped gets it back from an earlier kept snapshot when it is restored.
+
 ## 0.5.3
 
 ### Preview, off by default

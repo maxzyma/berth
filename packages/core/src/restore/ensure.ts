@@ -66,7 +66,7 @@ function rebuild(ctx: Context, s: SnapshotSession): RestoreResult {
     ctx.tmux.setMeta(s.name, {
       profile: profile ? JSON.stringify(profile) : undefined,
       agent: s.agent, cwd: s.cwd, argv: s.argv, argvVerified: s.argvVerified ? '1' : undefined, restoreSource: recordIdentity(s),
-      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined, sid: s.sid ?? randomUUID(),
+      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined, sid: s.sid ?? earlierIdentity(ctx, s) ?? randomUUID(),
       ...(s.agent === 'shell' ? {} : {
         recovery: adapter.events.start.length ? 'requested' : 'unconfirmed',
         recoveryAt: String(Date.now()),
@@ -194,4 +194,20 @@ function retainedScrollback(ctx: Context, saved: StoredSnapshot, sessions: reado
     const text = ctx.store.optionalScrollback(saved.dir, session.name);
     return text === undefined ? [] : [[session.name, text]];
   }));
+}
+
+/**
+ * A snapshot rewritten by an older Berth lacks the identity; an earlier kept
+ * snapshot of the same tmux session still has it (spec §5.3).
+ * shortcut: only the kept snapshots are searched, so enough rewrites by an older Berth lose it; keep identities in their own file if that is seen.
+ */
+function earlierIdentity(ctx: Context, s: SnapshotSession): string | undefined {
+  if (!s.serverStart || !s.sessionId) return undefined;
+  for (const dir of ctx.store.list()) {
+    try {
+      const sid = ctx.store.read(dir).sessions.find((old) => old.serverStart === s.serverStart && old.sessionId === s.sessionId)?.sid;
+      if (sid) return sid;
+    } catch { /* An unreadable snapshot has nothing to offer. */ }
+  }
+  return undefined;
 }

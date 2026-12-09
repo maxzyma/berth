@@ -27,6 +27,24 @@ this build's hook as the only Berth hook and the switch on:
 - Unit tests: 458, 447 passed, 0 failed, 11 skipped. With the switch off the
   existing tests pass unchanged, except that a snapshot now holds the identity.
 
+## Acceptance in a real window
+
+2026-12-09, the maintainer's VS Code window with the official 0.5.3 and
+`unified_names = true`, one session created through Berth for the purpose:
+
+- After its first reply the row showed the title Claude Code generated, in
+  secondary italic text.
+- After `/rename` the row showed the new title; with the next message the tmux
+  session name and the terminal tab followed.
+- The row was pinned, then `/clear` and a second `/rename` changed its
+  conversation and its session name; it stayed in Pinned under the new name.
+- Sessions older builds created showed their conversation titles without any
+  change to them.
+- The notification still named the session by its session name while the row
+  showed a generated title: the places not yet converted.
+- A pin surviving the loss of the tmux server was not tried in the window; the
+  identity surviving it was measured on a private socket (above).
+
 ## Not verified
 
 - A snapshot written by an older Berth, for example an older command-line

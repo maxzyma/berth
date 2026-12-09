@@ -340,11 +340,14 @@ export function rowView(row: SessionRow, input: ViewInput): RowView {
   // Idle says nothing; any other state is a chip on the title line.
   const chip = icon === 'idle' ? undefined : { icon: STATE_CODICON[icon], text: STATE_TEXT[icon], tone: icon === 'waiting' ? ('waiting' as const) : unread && icon !== 'working' ? ('unread' as const) : ('muted' as const) };
   const topic = row.topic !== row.name ? row.topic : '';
-  const title = row.conversationTitle !== row.name ? row.conversationTitle : '';
+  // The core decides what the row is called (spec §4.4); the session name is then a detail.
+  const label = row.label ?? row.name;
+  const title = row.conversationTitle !== row.name && row.conversationTitle !== label ? row.conversationTitle : '';
   const preview = row.live && !note && !topic && !title && row.terminalPreview !== row.name ? row.terminalPreview : '';
   const supporting = note || topic || title || preview || '';
   const hover: HoverLine[] = [
-    { icon: '', text: row.name, copyValue: row.name, copyLabel: 'session name', kind: 'title', sub: agentName, chip },
+    { icon: '', text: label, copyValue: label, copyLabel: label === row.name ? 'session name' : 'conversation title', kind: 'title', sub: agentName, chip },
+    ...(label !== row.name ? [{ icon: 'terminal', text: `Session: ${row.name}`, copyValue: row.name, copyLabel: 'session name' }] : []),
     ...(note ? [{ icon: 'comment', text: note, copyValue: note, copyLabel: 'notification', kind: 'quote' as const }] : []),
     ...(topic && topic !== note ? [{ icon: 'comment-discussion', text: row.topic, copyValue: row.topic, copyLabel: 'task text' }] : []),
     ...(preview ? [{ icon: 'comment-discussion', text: `Visible terminal prompt: ${preview}`, copyValue: preview, copyLabel: 'terminal prompt' }] : []),
@@ -488,6 +491,8 @@ export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
 
 export interface Transition {
   name: string;
+  /** What the row is called, when the core gave one (spec §4.4). */
+  label?: string;
   /** A reminder is not a state change; it notifies like one (spec §6). */
   state: 'waiting' | 'done' | 'reminder';
   note: string;
@@ -498,7 +503,7 @@ export function transitions(previous: SessionRow[], next: SessionRow[]): Transit
   const before = new Map(previous.map((r) => [r.name, r.state]));
   return next
     .filter((r) => r.live && (r.state === 'waiting' || r.state === 'done') && before.has(r.name) && before.get(r.name) !== r.state)
-    .map((r) => ({ name: r.name, state: r.state as 'waiting' | 'done', note: r.note }));
+    .map((r) => ({ name: r.name, label: r.label, state: r.state as 'waiting' | 'done', note: r.note }));
 }
 
 /**
@@ -582,9 +587,9 @@ export function relativeToWorkspace(cwd: string, workspaceFolders: string[]): st
 /** Native quick-pick data; names remain exact identity keys even with duplicate titles. */
 export function sessionChoices(rows: readonly SessionRow[]): { label: string; description: string; detail: string; session: string }[] {
   return [...rows].sort(compareRecent).map((row) => ({
-    label: row.name,
+    label: row.label ?? row.name,
     description: [getAdapter(row.agent)?.displayName ?? row.agent, row.live ? 'Running' : 'Stopped', row.recovery && row.recovery !== 'confirmed' ? `Recovery ${row.recovery}` : ''].filter(Boolean).join(' · '),
-    detail: [row.conversationTitle || row.topic, row.cwd].filter(Boolean).join(' · '),
+    detail: [row.label && row.label !== row.name ? row.name : row.conversationTitle || row.topic, row.cwd].filter(Boolean).join(' · '),
     session: row.name,
   }));
 }

@@ -714,13 +714,21 @@ terminal title follows with the next message; a pinned row stays pinned and
 titled through `/clear`; and both survive the tmux server ending and the
 session being restored. The remaining places that show a session name, the
 remaining kept state, the address following for every managed Claude Code
-session and the other agents follow in that order. The release that completes
-the places that show a name turns the switch on by default, and the release
-after it removes the switch and the paths it guarded.
+session and the other agents follow in that order. Once the places that show a
+name are complete and have been accepted in a real window, the next release
+turns the switch on by default, and the release after it removes the switch and
+the paths it guarded.
 
-A snapshot written by an older Berth omits the identity, so a session restored
-from it gets a new one. The switch is not turned on by default until restore
-recovers the identity in that case.
+Every place Berth for VS Code names a session to the user shows the label: the
+row, its details, the session picker, notifications, prompts and confirmations.
+Details add the session name on its own line when it differs. The rename prompt
+starts from the label, or from the session name when the label is a generated
+title. The command line and `berth doctor` name sessions by session name,
+because that is what their arguments take; `berth ls --json` carries the label.
+
+A snapshot written by an older Berth omits the identity. Restore then takes it
+from an earlier kept snapshot of the same tmux session (§5.3); when none of the
+kept snapshots has it the session gets a new one.
 
 ## 5. Berth core
 
@@ -1080,6 +1088,12 @@ panes remain untouched and receive a deferred-reattachment message in the script
   Ambiguous legacy basename-only state for custom endpoints is not automatically
   imported; explicit restore remains available after the user verifies its source. Diagnose Problems
   reports the legacy location so it is not silently mistaken for an empty history.
+- Versions of Berth share one snapshot, for example an older command-line
+  install beside a newer extension. A reader takes the fields it knows and
+  accepts a record that lacks the newer ones. A writer rewriting a live
+  session's record keeps the fields it does not know from the previous record of
+  the same tmux session. An older writer that predates this drops them, so
+  restore looks for a missing session identity in the earlier kept snapshots.
 - Contents:
   - `sessions.json` — one entry per managed session: name, cwd, agent, argv,
     conversation id, origin, and the tmux server lifetime it was seen in
@@ -1261,7 +1275,7 @@ Berth runs with no config file.
     topic; git branch; live connections (this window / application name / other
     terminal / detached / stopped — in snapshot, not live); conversation bound or not; hooks.
   - **Card.** Line one: the agent's sourced product mark (a
-    terminal icon for a shell or an unrecognised agent), the session name, and a state badge on the
+    terminal icon for a shell or an unrecognised agent), the row's label (§4.4), and a state badge on the
     right (working activity glyph, waiting `!`, unread `•`). Line two, the subtitle: the
     latest notification while waiting or done (what the agent needs from the
     user), otherwise the topic — the first line of the user's latest prompt

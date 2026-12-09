@@ -26,6 +26,9 @@ export interface SnapshotSession extends RecoveryStatus {
   sid?: string;
 }
 
+/** Fields this version writes itself. Any other field on a record came from a newer Berth and is kept as found. */
+export const KNOWN_FIELDS = new Set(['name', 'cwd', 'agent', 'argv', 'argvVerified', 'conversation', 'origin', 'serverStart', 'sessionId', 'retained', 'profile', 'bindingIssue', 'ownerWorkspace', 'followsTitle', 'sid', 'recovery', 'recoveryAt', 'recoveryDetail']);
+
 export interface Snapshot {
   version: 1;
   createdAt: string;
