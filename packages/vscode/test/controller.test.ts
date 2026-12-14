@@ -110,7 +110,7 @@ test('V1 the session view groups by cwd, shows state and counts waiting sessions
   sb.cli('new', 'codex', '--cwd', a, '--name', 'a2');
   sb.cli('new', 'kimi', '--cwd', sb.makeDir('beta'), '--name', 'b1');
   sb.tmux('new-session', '-d', '-s', 'plain', 'sleep 3600');
-  sb.cli('stamp', '--session', 'a1', 'state=waiting', 'note=needs approval', 'conversation=x');
+  sb.cli('stamp', '--session', 'a1', 'state=waiting', 'note=needs approval', 'agentSessionId=x');
   const { tree } = controller.refresh();
   assert.deepEqual(tree.groups.map((g) => [g.label, g.rows.map((r) => r.name).sort()]), [
     ['alpha', ['a1', 'a2']],
@@ -165,7 +165,7 @@ test('V2 selection preserves other attachments and reuses the matching terminal'
   assert.equal(host.terminals.length, 2, 'repeated selection does not duplicate terminals');
   assert.deepEqual(host.shown, ['a', 'b']);
 
-  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('stamp', '--session', 'b', 'agentSessionId=conv-b');
   sb.cli('snapshot');
   killServer(sb);
   host.main = undefined;
@@ -203,8 +203,8 @@ test('V3 new / detach / rename / kill / adopt act on the test server', async (t)
   await controller.rename('v3', 'v3b');
   assert.ok(sb.ctx().tmux.hasSession('v3b'));
   sb.tmux('new-session', '-d', '-s', 'loose', 'sleep 3600');
-  controller.adopt('loose', 'gemini');
-  assert.equal(sb.tmux('display-message', '-p', '-t', '=loose:', '#{@berth_agent}').trim(), 'gemini');
+  controller.adopt('loose', 'antigravity');
+  assert.equal(sb.tmux('display-message', '-p', '-t', '=loose:', '#{@berth_agent}').trim(), 'antigravity');
   controller.kill('v3b');
   assert.ok(!sb.ctx().tmux.hasSession('v3b'));
   const sub = sb.makeDir('ws/projects/p one');
@@ -221,7 +221,7 @@ test('V4 startup rebuilds vscode sessions and shows one in the main terminal', a
   sb.cli('new', 'claude', '--cwd', sb.makeDir('mine'), '--origin', 'vscode');
   sb.cli('new', 'claude', '--cwd', sb.makeDir('term'), '--origin', 'iterm2');
   sb.cli('new', 'claude', '--cwd', sb.makeDir('gone'), '--origin', 'vscode');
-  sb.cli('stamp', '--session', 'gone', 'conversation=conv-gone', 'ownerWorkspace=test-workspace');
+  sb.cli('stamp', '--session', 'gone', 'agentSessionId=conv-gone', 'ownerWorkspace=test-workspace');
   sb.cli('snapshot');
   killServer(sb);
   assert.equal(await controller.startup(), 'gone');
@@ -406,7 +406,7 @@ test('V11 missing hooks remain discoverable without automatic install prompts', 
 });
 
 test('V1 the subtitle is the notification while it matters, else the topic', () => {
-  const base = { name: 't', managed: true, agent: 'claude', cwd: '/w', conversation: 'c', origin: 'vscode', note: '', topic: 'Fix the login bug', attachedClients: 0, live: true, hooks: 'installed' as const };
+  const base = { name: 't', managed: true, agent: 'claude', cwd: '/w', agentSessionId: 'c', origin: 'vscode', note: '', topic: 'Fix the login bug', attachedClients: 0, live: true, hooks: 'installed' as const };
   const row = (state: string, note = '') => buildTree([{ ...base, state, note }], { here: new Set(), unread: new Set(), branch: () => 'main' }).groups[0].rows[0];
   assert.deepEqual([row('working').subtitle, row('working').subtitleKind], ['Fix the login bug', 'topic']);
   assert.deepEqual([row('waiting', 'Allow Bash?').subtitle, row('waiting', 'Allow Bash?').subtitleKind], ['Allow Bash?', 'note']);
@@ -414,7 +414,7 @@ test('V1 the subtitle is the notification while it matters, else the topic', () 
 });
 
 test('V1 a finished turn shows until the user has seen it; a new state replaces the old notification', (t) => {
-  const row = { name: 'f', managed: true, agent: 'claude', cwd: '/w', conversation: 'c', origin: 'vscode', state: 'done', note: 'All set', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const };
+  const row = { name: 'f', managed: true, agent: 'claude', cwd: '/w', agentSessionId: 'c', origin: 'vscode', state: 'done', note: 'All set', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const };
   const view = (unread: boolean) => buildTree([row], { here: new Set(), unread: new Set(unread ? ['f'] : []), branch: () => '' }).groups[0].rows[0];
   assert.deepEqual([view(true).icon, view(true).badge, view(true).attention, view(true).subtitle], ['done', '•', 'unread', 'All set']);
   assert.deepEqual([view(false).icon, view(false).badge, view(false).attention, view(false).subtitle], ['idle', '', '', '']);
@@ -422,7 +422,7 @@ test('V1 a finished turn shows until the user has seen it; a new state replaces 
 });
 
 test('V10 go to the next session needing you: waiting first, then unread, wrapping', async (t) => {
-  const row = (name: string, state = '') => ({ name, managed: true, agent: 'claude', cwd: '/w', conversation: '', origin: 'vscode', state, note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const });
+  const row = (name: string, state = '') => ({ name, managed: true, agent: 'claude', cwd: '/w', agentSessionId: '', origin: 'vscode', state, note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const });
   const rows = [row('a'), row('b', 'waiting'), row('c'), row('d', 'waiting')];
   assert.equal(nextAttention(rows, new Set(['c']), undefined), 'b');
   assert.equal(nextAttention(rows, new Set(['c']), 'b'), 'd');
@@ -444,7 +444,7 @@ test('V13 folders are placed relative to the workspace; New Session lists agents
   assert.equal(placeOf('/ws', ['/ws/']), 'workspace');
   assert.equal(placeOf('/ws/projects/x', ['/ws']), 'inside');
   assert.equal(placeOf('/wsx', ['/ws']), 'outside', 'a shared prefix is not containment');
-  const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, conversation: 'c', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const });
+  const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, agentSessionId: 'c', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const });
   const tree = buildTree([row('o', '/elsewhere'), row('i', '/ws/sub'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: ['/ws'] });
   assert.deepEqual(tree.groups.map((g) => [g.cwd, g.place]), [['/ws', 'workspace'], ['/ws/sub', 'inside'], ['/elsewhere', 'outside']]);
   const saved = buildTree([row('o', '/elsewhere'), row('i', '/ws/sub'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: ['/ws'], groupOrder: ['/elsewhere', '/ws', '/ws/sub'] });
@@ -452,23 +452,23 @@ test('V13 folders are placed relative to the workspace; New Session lists agents
   const empty = buildTree([row('o', '/elsewhere'), row('w', '/ws')], { here: new Set(), unread: new Set(), branch: () => '', workspaceFolders: [] });
   assert.deepEqual(empty.groups.map((g) => g.place), ['inside', 'inside'], 'a window with no folder leads with none and dims none');
 
-  const agents = ['claude', 'codex', 'gemini', 'shell'].map((id) => ({ id }));
-  assert.deepEqual(orderAgents(agents, ['shell', 'codex', 'nope']).map((a) => a.id), ['shell', 'codex', 'claude', 'gemini']);
-  assert.deepEqual(orderAgents(agents, []).map((a) => a.id), ['claude', 'codex', 'gemini', 'shell']);
+  const agents = ['claude', 'codex', 'antigravity', 'shell'].map((id) => ({ id }));
+  assert.deepEqual(orderAgents(agents, ['shell', 'codex', 'nope']).map((a) => a.id), ['shell', 'codex', 'claude', 'antigravity']);
+  assert.deepEqual(orderAgents(agents, []).map((a) => a.id), ['claude', 'codex', 'antigravity', 'shell']);
 });
 
-test('V1 shell details do not claim a missing agent conversation', () => {
-  const base = { name: 'terminal', managed: true, agent: 'shell', cwd: '/workspace', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 1, live: true, hooks: 'none' as const };
+test('V1 shell details do not claim a missing agent session', () => {
+  const base = { name: 'terminal', managed: true, agent: 'shell', cwd: '/workspace', agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 1, live: true, hooks: 'none' as const };
   const details = (agent: string, live = true) => buildTree([{ ...base, agent, live }], { here: new Set(), unread: new Set(), branch: () => '' }).groups[0].rows[0].hover;
-  assert.equal(details('shell').some(line => line.text.includes('Conversation not bound')), false);
-  assert.equal(details('codex').some(line => line.text.includes('Conversation not bound')), false);
-  assert.equal(details('codex', false).some(line => line.text.includes('Conversation not bound')), true);
+  assert.equal(details('shell').some(line => line.text.includes('Agent session not bound')), false);
+  assert.equal(details('codex').some(line => line.text.includes('Agent session not bound')), false);
+  assert.equal(details('codex', false).some(line => line.text.includes('Agent session not bound')), true);
 });
 
 
 test('V2 natural session order survives snapshot/live interleaving and unmanaged rows', () => {
   const names = ['job-13', 'job-2', 'job', 'job-10', 'job-3'];
-  const rows = names.map((name, index) => ({ name, managed: true, agent: 'shell', cwd: '/project', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: index % 2 === 0, hooks: 'none' as const }));
+  const rows = names.map((name, index) => ({ name, managed: true, agent: 'shell', cwd: '/project', agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: index % 2 === 0, hooks: 'none' as const }));
   const input = { here: new Set<string>(), unread: new Set<string>(), branch: () => '' };
   const expected = ['job', 'job-2', 'job-3', 'job-10', 'job-13'];
   for (const source of [rows, [...rows].reverse()]) {
@@ -480,7 +480,7 @@ test('V2 natural session order survives snapshot/live interleaving and unmanaged
 
 test('V16 rows list the most recently active first: the last recorded message, ties by name', () => {
   const at = (minutes: number) => new Date(Date.UTC(2026, 10, 17, 12, minutes)).toISOString();
-  const row = (name: string, extra: object = {}) => ({ name, managed: true, agent: 'claude', cwd: '/p', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, ...extra });
+  const row = (name: string, extra: object = {}) => ({ name, managed: true, agent: 'claude', cwd: '/p', agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, ...extra });
   const rows = [
     row('job-10', { lastActivity: at(5) }),
     row('job-2', { lastActivity: at(1), state: 'done', activityTiming: { state: 'done', stateSince: at(9) } }),
@@ -497,7 +497,7 @@ test('V16 rows list the most recently active first: the last recorded message, t
 
 test('V16 pinned sessions form their own section above the folders, name their folder and carry the Unpin menu', () => {
   const at = (minutes: number) => new Date(Date.UTC(2026, 10, 17, 12, minutes)).toISOString();
-  const row = (name: string, minutes: number) => ({ name, managed: true, agent: 'claude', cwd: '/p', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, lastActivity: at(minutes) });
+  const row = (name: string, minutes: number) => ({ name, managed: true, agent: 'claude', cwd: '/p', agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, lastActivity: at(minutes) });
   const rows = [row('fresh', 9), row('old-pin', 1), row('newer-pin', 3), row('mid', 5)];
   const tree = buildTree(rows, { here: new Set(), unread: new Set(), branch: () => '', pinned: new Set(['old-pin', 'newer-pin']) });
   assert.deepEqual(tree.pinned.map((r) => r.name), ['newer-pin', 'old-pin'], 'most recent first');
@@ -510,7 +510,7 @@ test('V16 pinned sessions form their own section above the folders, name their f
 });
 
 test('V17 several workspace folders: the first is home, each family shares a letter tile, families list together', () => {
-  const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const });
+  const row = (name: string, cwd: string) => ({ name, managed: true, agent: 'claude', cwd, agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const });
   const rows = [row('a', '/w/app'), row('b', '/w/app/api'), row('c', '/w/art'), row('d', '/w/art/img'), row('e', '/w/tools'), row('f', '/elsewhere')];
   const input = { here: new Set<string>(), unread: new Set<string>(), branch: () => '' };
   const tree = buildTree(rows, { ...input, workspaceFolders: ['/w/app', '/w/art', '/w/tools'] });
@@ -555,7 +555,7 @@ test('V16 pins persist through the host and follow a rename; Mark as Unread retu
   assert.equal(keyed.host.pins.size, 0);
   sb.env.BERTH_UNIFIED_NAMES = '0';
 
-  // The core renames a session to follow its conversation title (spec §4.2.1).
+  // The core renames a session to follow its agent session name (spec §4.2.1).
   sb.tmux('rename-session', '-t', '=kept:', 'titled');
   controller.refresh();
   assert.deepEqual([...host.pins], ['titled'], 'a pin follows a rename made outside this window');
@@ -618,16 +618,16 @@ test('V16 Remind Me Later offers 30 minutes, 1 hour, 3 hours and tomorrow at 9:0
 });
 
 test('V16 a session whose hooks stopped reporting says so in its details', () => {
-  const row = { name: 'old', managed: true, agent: 'claude', cwd: '/p', conversation: 'c', origin: 'vscode', state: 'done', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const, hooksSilent: true };
+  const row = { name: 'old', managed: true, agent: 'claude', cwd: '/p', agentSessionId: 'c', origin: 'vscode', state: 'done', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const, hooksSilent: true };
   const hover = buildTree([row], { here: new Set(), unread: new Set(), branch: () => '' }).groups[0].rows[0].hover;
   assert.ok(hover.some((l) => l.kind === 'warning' && /hooks are not reporting/.test(l.text) && /Restart it/.test(l.text)));
 });
 
-test('V1 Berth sessions sharing one agent conversation both warn; the keeper says it keeps it', () => {
-  const base = { managed: true, agent: 'claude', cwd: '/p', conversation: 'x', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const };
+test('V1 Berth sessions sharing one agent session both warn; the keeper says it keeps it', () => {
+  const base = { managed: true, agent: 'claude', cwd: '/p', agentSessionId: 'x', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'installed' as const };
   const rows = [
     { ...base, name: 'keeper', sharedWith: ['other'] },
-    { ...base, name: 'other', sharedWith: ['keeper'], bindingIssue: 'This agent conversation is also open in keeper, which keeps it. Two processes writing one agent conversation can lose messages: close one, or branch in one of them.' },
+    { ...base, name: 'other', sharedWith: ['keeper'], bindingIssue: 'This agent session is also open in keeper, which keeps it. Two processes writing one agent session can lose messages: close one, or branch in one of them.' },
   ];
   const views = buildTree(rows, { here: new Set(), unread: new Set(), branch: () => '' }).groups[0].rows;
   const warning = (name: string) => views.find((r) => r.name === name)!.hover.find((l) => l.kind === 'warning')?.text ?? '';
@@ -639,13 +639,13 @@ test('V1 Berth sessions sharing one agent conversation both warn; the keeper say
 
 test('V16 Find a Session lists sessions in the sidebar order', () => {
   const at = (minutes: number) => new Date(Date.UTC(2026, 10, 17, 12, minutes)).toISOString();
-  const row = (name: string, extra: object) => ({ name, managed: true, agent: 'claude', cwd: '/p', conversation: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, ...extra });
+  const row = (name: string, extra: object) => ({ name, managed: true, agent: 'claude', cwd: '/p', agentSessionId: '', origin: 'vscode', state: '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const, ...extra });
   const choices = sessionChoices([row('job-2', { lastActivity: at(1) }), row('job-10', { lastActivity: at(8) }), row('stopped', { live: false })]);
   assert.deepEqual(choices.map((c) => c.session), ['job-10', 'job-2', 'stopped']);
 });
 
 test('V10 attention navigation uses natural numbers within each priority', () => {
-  const rows = ['job-13', 'job-2', 'job-3', 'job-10'].map(name => ({ name, managed: true, agent: 'shell', cwd: '/project', conversation: '', origin: 'vscode', state: name === 'job-2' || name === 'job-13' ? 'waiting' : '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const }));
+  const rows = ['job-13', 'job-2', 'job-3', 'job-10'].map(name => ({ name, managed: true, agent: 'shell', cwd: '/project', agentSessionId: '', origin: 'vscode', state: name === 'job-2' || name === 'job-13' ? 'waiting' : '', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const }));
   const unread = new Set(['job-3', 'job-10']);
   assert.equal(nextAttention(rows, unread), 'job-2');
   assert.equal(nextAttention(rows, unread, 'job-2'), 'job-13');
@@ -741,7 +741,7 @@ test('Rename rolls back tmux and preserves host references on snapshot write fai
 
 test('Search choices preserve exact identity and natural order at 5, 20 and 100 sessions', () => {
   for (const size of [5, 20, 100]) {
-    const rows = Array.from({ length: size }, (_, i) => ({ name: `job-${size - i}`, agent: 'codex', managed: true, cwd: `/workspace/project-${i}`, conversation: `id-${i}`, conversationTitle: 'Shared title', origin: 'none', state: '', note: '', topic: '', live: i % 2 === 0, attachedClients: 0, hooks: 'installed' as const }));
+    const rows = Array.from({ length: size }, (_, i) => ({ name: `job-${size - i}`, agent: 'codex', managed: true, cwd: `/workspace/project-${i}`, agentSessionId: `id-${i}`, agentSessionName: 'Shared title', origin: 'none', state: '', note: '', topic: '', live: i % 2 === 0, attachedClients: 0, hooks: 'installed' as const }));
     const choices = sessionChoices(rows);
     assert.equal(choices.length, size);
     assert.equal(choices[0].session, 'job-1');
@@ -955,7 +955,7 @@ test('main attachment preserves externally supplied session names through the cl
 
 
 test('binding risks and current terminal are independent of window membership', () => {
-  const base = { managed: true, agent: 'claude', cwd: '/w', conversation: 'original', origin: 'vscode', state: 'working', note: '', topic: '', attachedClients: 1, live: true, hooks: 'installed' as const, bindingIssue: 'No process identity recorded.' };
+  const base = { managed: true, agent: 'claude', cwd: '/w', agentSessionId: 'original', origin: 'vscode', state: 'working', note: '', topic: '', attachedClients: 1, live: true, hooks: 'installed' as const, bindingIssue: 'No process identity recorded.' };
   const rows = [20, 30].map(pid => ({ ...base, name: `job-${pid}`, connections: [{ pid, ancestors: [pid], terminal: 'tty', application: 'VS Code' }] }));
   const input = { here: new Set<string>(), terminalPids: new Set([20, 30]), activeTerminalPid: 20, unread: new Set<string>(), branch: () => '' };
   const views = buildTree(rows, input).groups[0].rows;
@@ -1082,7 +1082,7 @@ test('reload startup waits for restored terminal identity instead of opening a f
 
 test('Known-session refresh updates membership without clearing sampled activity or replaying notifications', t => {
   const { controller, host } = setup(t);
-  const row = { name: 'observed', cwd: '/synthetic', agent: 'shell', managed: true, conversation: '', origin: 'vscode', state: 'working', note: 'current task', topic: '', live: true, hooks: 'none' as const, attachedClients: 0, connections: [] };
+  const row = { name: 'observed', cwd: '/synthetic', agent: 'shell', managed: true, agentSessionId: '', origin: 'vscode', state: 'working', note: 'current task', topic: '', live: true, hooks: 'none' as const, attachedClients: 0, connections: [] };
   controller.acceptInventory([row], new Map([['/synthetic', 'main']]));
   const before = host.notified.length;
   controller.acceptKnownSessions([{ ...row, state: '', note: '', attachedClients: 1 }, { ...row, name: 'created' }]);
@@ -1123,7 +1123,7 @@ test('Rename input accepts CJK and explains what tmux refuses while typing', () 
 test('startup restore waits out a busy state instead of failing', async (t) => {
   const { sb, host, controller } = setup(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('gone'), '--origin', 'vscode');
-  sb.cli('stamp', '--session', 'gone', 'conversation=conv-gone', 'ownerWorkspace=test-workspace');
+  sb.cli('stamp', '--session', 'gone', 'agentSessionId=conv-gone', 'ownerWorkspace=test-workspace');
   sb.cli('snapshot');
   killServer(sb);
   const holder = spawn(process.execPath, ['--input-type=module', '-e', `
@@ -1172,11 +1172,12 @@ test('the hover delay follows VS Code until Berth has its own value', () => {
 });
 
 test('V1 every place that names a session uses the label the core computed (spec §4.4)', () => {
-  const base = { name: 'proj-3', managed: true, agent: 'claude', cwd: '/workspace', conversation: 'c', origin: 'vscode', state: 'done', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const };
-  const titled = { ...base, label: 'the real title', conversationTitle: 'the real title' };
+  const base = { name: 'proj-3', managed: true, agent: 'claude', cwd: '/workspace', agentSessionId: 'c', origin: 'vscode', state: 'done', note: '', topic: '', attachedClients: 0, live: true, hooks: 'none' as const };
+  const titled = { ...base, label: 'the real title', agentSessionName: 'the real title' };
   const hover = (row: typeof base & { label?: string }) => buildTree([row], { here: new Set(), unread: new Set(), branch: () => '' }).groups[0].rows[0].hover.map((line) => line.text);
-  assert.deepEqual(hover(titled).slice(0, 2), ['the real title', 'Session: proj-3'], 'the title leads and the session name is a detail');
-  assert.equal(hover(titled).some((text) => text.startsWith('Conversation:')), false, 'the title is not repeated');
+  assert.equal(hover(titled)[0], 'the real title', 'the label leads');
+  assert.equal(hover(titled).some((text) => text.includes('proj-3')), false, 'details do not repeat the Berth session name');
+  assert.equal(hover(titled).some((text) => text.startsWith('Agent session:')), false, 'the title is not repeated');
   assert.equal(hover(base)[0], 'proj-3');
   assert.equal(hover(base).some((text) => text.startsWith('Session:')), false);
   assert.deepEqual(sessionChoices([titled]).map((c) => [c.label, c.session, c.detail]), [['the real title', 'proj-3', 'proj-3 · /workspace']]);

@@ -13,7 +13,7 @@ import { recoveryStatus, type RecoveryStatus } from '../restore/status.js';
 import { generatedTitle, profiledTitleLookup } from '../agents/titles.js';
 import { randomUUID } from 'node:crypto';
 import { claudeHooksSilent } from '../agents/hook-silence.js';
-import { conversationKey, sharedConversationIssue, sharedConversations } from './shared.js';
+import { agentSessionKey, sharedAgentSessionIssue, sharedAgentSessions } from './shared.js';
 import { connections, type ConnectionInfo } from '../tmux/connections.js';
 import { basename, join } from 'node:path';
 import type { Context } from '../context.js';
@@ -25,7 +25,7 @@ import { registeredHosts } from './hosts.js';
 import { detectAgent, discover, sessionProducers } from './discover.js';
 import { getAdapter } from '../agents/registry.js';
 import { snapshotCreated, snapshotQuietly, takeSnapshot } from '../snapshot/take.js';
-import { nameConversation, namesConversations } from '../agents/naming.js';
+import { nameAgentSession, namesAgentSessions } from '../agents/naming.js';
 import { presentState } from '../present/state.js';
 
 /** One row of `berth ls` (implementation §2.2). */
@@ -34,7 +34,7 @@ export interface SessionRow extends RecoveryStatus {
   managed: boolean;
   agent: string;
   cwd: string;
-  conversation: string;
+  agentSessionId: string;
   origin: string;
   state: string;
   note: string;
@@ -43,11 +43,13 @@ export interface SessionRow extends RecoveryStatus {
   activityTiming?: ActivityTiming;
   /** The last recorded prompt, reply or request, ISO time; orders the view (spec §6). */
   lastActivity?: string;
-  /** Ephemeral visible-terminal excerpt; not conversation or recovery evidence. */
+  /** Ephemeral visible-terminal excerpt; not agent session or recovery evidence. */
   terminalPreview?: string;
   attachedClients: number;
   connections?: ConnectionInfo[];
-  conversationTitle?: string;
+  agentSessionName?: string;
+  /** A rename made in Berth has not reached the agent yet; the label is the new Berth session name meanwhile. */
+  renamePending?: boolean;
   /** Opaque session identity (spec §4.4); a session without one yet falls back to its tmux identity. */
   id?: string;
   /** What the row is called, decided by the core (spec §4.4). */
@@ -68,7 +70,7 @@ export interface SessionRow extends RecoveryStatus {
   cwdMissing?: boolean;
   /** Installed hooks this live session no longer reports through (spec §4.2). */
   hooksSilent?: boolean;
-  /** Other live Berth sessions bound to the same agent conversation (spec §4.2). */
+  /** Other live Berth sessions bound to the same agent session (spec §4.2). */
   sharedWith?: string[];
 }
 
@@ -77,7 +79,7 @@ export const ORIGINS = ['vscode', 'iterm2', 'none'] as const;
 export function list(ctx: Context): SessionRow[] {
   const live = ctx.tmux.listSessions();
   const saved = ctx.store.newest()?.sessions ?? [];
-  const title = profiledTitleLookup([...live.map((row) => ({ agent: row.meta.agent ?? '', conversation: row.meta.conversation ?? '', profile: readProfile(row.meta.agent ?? '', row.meta.profile) })), ...saved], ctx.env, join(ctx.config.stateDir, 'title-cache'));
+  const title = profiledTitleLookup([...live.map((row) => ({ agent: row.meta.agent ?? '', agentSessionId: row.meta.agentSessionId ?? '', profile: readProfile(row.meta.agent ?? '', row.meta.profile) })), ...saved], ctx.env, join(ctx.config.stateDir, 'title-cache'));
   const clients = live.length ? connections(ctx.tmux, registeredHosts(ctx.config.stateDir), true) : new Map<string, ConnectionInfo[]>();
   const statuses = new Map<string, HookStatus>();
   const hooks = (agent: string, profile?: AgentProfile): HookStatus => {
@@ -88,9 +90,9 @@ export function list(ctx: Context): SessionRow[] {
     return statuses.get(key)!;
   };
   const meta = new Map(live.map((s) => [s.name, s.meta]));
-  const shared = sharedConversations(live);
-  const silent = (row: SessionRow) => row.agent === 'claude' && row.hooks === 'installed' && !!row.conversation && !!row.profile
-    && claudeHooksSilent(row.cwd, row.conversation, meta.get(row.name)?.topic ?? '', profileEnvironment('claude', row.profile, ctx.env), meta.get(row.name)?.boundAt);
+  const shared = sharedAgentSessions(live);
+  const silent = (row: SessionRow) => row.agent === 'claude' && row.hooks === 'installed' && !!row.agentSessionId && !!row.profile
+    && claudeHooksSilent(row.cwd, row.agentSessionId, meta.get(row.name)?.topic ?? '', profileEnvironment('claude', row.profile, ctx.env), meta.get(row.name)?.boundAt);
   const rows: SessionRow[] = live.map((s) => ({
     name: s.name,
     id: s.meta.sid ?? `${s.serverStart}${s.sessionId}`,
@@ -101,8 +103,9 @@ export function list(ctx: Context): SessionRow[] {
     cwd: s.meta.cwd ?? s.path,
     bindingIssue: nameCollision(ctx, s, saved) ? COLLISION_HINT : s.meta.bindingIssue,
     ownerWorkspace: s.meta.ownerWorkspace,
-    conversation: s.meta.conversation ?? '',
-    conversationTitle: title(s.meta.agent ?? '', s.meta.cwd ?? s.path, s.meta.conversation ?? '', readProfile(s.meta.agent ?? '', s.meta.profile)),
+    agentSessionId: s.meta.agentSessionId ?? '',
+    ...(s.meta.nameSync ? { renamePending: true } : {}),
+    agentSessionName: title(s.meta.agent ?? '', s.meta.cwd ?? s.path, s.meta.agentSessionId ?? '', readProfile(s.meta.agent ?? '', s.meta.profile)),
     origin: s.meta.origin ?? (s.meta.agent ? 'none' : ''),
     state: s.meta.state ?? '',
     activityTiming: s.meta.bindingIssue ? undefined : readActivityTiming(s.meta.activityTiming, s.meta.state || ''),
@@ -116,14 +119,14 @@ export function list(ctx: Context): SessionRow[] {
   })).map((row) => silent(row) ? { ...row, hooksSilent: true } : row).map((row) => {
     const share = shared.get(row.name);
     if (!share) return row;
-    return { ...row, sharedWith: share.with, ...(share.keeper !== row.name && !row.bindingIssue ? { bindingIssue: sharedConversationIssue(share.keeper) } : {}) };
+    return { ...row, sharedWith: share.with, ...(share.keeper !== row.name && !row.bindingIssue ? { bindingIssue: sharedAgentSessionIssue(share.keeper) } : {}) };
   });
   const liveNames = new Set(live.map((s) => s.name));
-  const liveConversations = new Set(live.map((s) => conversationKey(s.meta.agent, s.meta.conversation)).filter(Boolean));
+  const liveAgentSessions = new Set(live.map((s) => agentSessionKey(s.meta.agent, s.meta.agentSessionId)).filter(Boolean));
   for (const s of saved) {
-    // A stopped record whose agent conversation runs live elsewhere would start it twice.
-    if (liveNames.has(s.name) || wasClosed(ctx, s) || liveConversations.has(conversationKey(s.agent, s.conversation))) continue;
-    rows.push({ ...s, id: s.sid ?? s.name, ...(usableDirectory(s.cwd) ? {} : { cwdMissing: true }), recoveryOptionsRequired: recoveryOptionsRequired(s.agent, s.argv, s.argvVerified), conversationTitle: title(s.agent, s.cwd, s.conversation, readProfile(s.agent, s.profile)), managed: true, state: '', note: '', topic: '', attachedClients: 0, live: false, hooks: hooks(s.agent, readProfile(s.agent, s.profile)) });
+    // A stopped record whose agent session runs live elsewhere would start it twice.
+    if (liveNames.has(s.name) || wasClosed(ctx, s) || liveAgentSessions.has(agentSessionKey(s.agent, s.agentSessionId))) continue;
+    rows.push({ ...s, id: s.sid ?? s.name, ...(usableDirectory(s.cwd) ? {} : { cwdMissing: true }), recoveryOptionsRequired: recoveryOptionsRequired(s.agent, s.argv, s.argvVerified), agentSessionName: title(s.agent, s.cwd, s.agentSessionId, readProfile(s.agent, s.profile)), managed: true, state: '', note: '', topic: '', attachedClients: 0, live: false, hooks: hooks(s.agent, readProfile(s.agent, s.profile)) });
   }
   const cache = join(ctx.config.stateDir, 'title-cache');
   return rows.map((row) => row.hooks === 'installed' ? { ...row, hookSetup: hookSetupGuidance(row.agent) } : row).map((row) => ({
@@ -134,11 +137,11 @@ export function list(ctx: Context): SessionRow[] {
   }));
 }
 
-/** The one place a row's label is decided (spec §4.4): a set title, else a generated one, else the session name. */
-export function rowLabel(unified: boolean, row: Pick<SessionRow, 'name' | 'agent' | 'cwd' | 'conversation' | 'conversationTitle'>, env?: NodeJS.ProcessEnv, cacheDir?: string): { label: string; labelGenerated?: true } {
-  if (!unified) return { label: row.name };
-  if (row.conversationTitle) return { label: row.conversationTitle };
-  const generated = env && row.conversation ? generatedTitle(row.agent, row.cwd, row.conversation, env, cacheDir) : undefined;
+/** The one place a row's label is decided (spec §4.4): a rename not yet delivered, a set name, a generated one, else the Berth session name. */
+export function rowLabel(unified: boolean, row: Pick<SessionRow, 'name' | 'agent' | 'cwd' | 'agentSessionId' | 'agentSessionName' | 'renamePending'>, env?: NodeJS.ProcessEnv, cacheDir?: string): { label: string; labelGenerated?: true } {
+  if (!unified || row.renamePending) return { label: row.name };
+  if (row.agentSessionName) return { label: row.agentSessionName };
+  const generated = env && row.agentSessionId ? generatedTitle(row.agent, row.cwd, row.agentSessionId, env, cacheDir) : undefined;
   return generated ? { label: generated, labelGenerated: true } : { label: row.name };
 }
 
@@ -237,7 +240,7 @@ function createLocked(ctx: Context, options: NewOptions): string {
   const adapter = requireAdapter(options.agent);
   const name = options.name ? (sessionNameIssue(options.name) ? suggestSessionName(options.name) : options.name) : uniqueName(ctx, basename(options.cwd));
   if (ctx.tmux.hasSession(name) || ctx.store.newest()?.sessions.some((saved) => saved.name === name && !wasClosed(ctx, saved))) {
-    throw new BerthError(`session name is already reserved: ${name}; resume or forget the stopped conversation first`, ExitCode.usage);
+    throw new BerthError(`session name is already reserved: ${name}; resume or forget the stopped agent session first`, ExitCode.usage);
   }
   const command = launchCommand({ adapter, name, named: !!options.name, cwd: options.cwd, extraArgs: options.extraArgs, overrides: ctx.config.agents });
   const origin = checkOrigin(options.origin ?? 'none');
@@ -252,7 +255,6 @@ function createLocked(ctx: Context, options: NewOptions): string {
       argv: command, argvVerified: '1',
       origin,
       ownerWorkspace: options.ownerWorkspace,
-      followsTitle: '1',
       sid: randomUUID(),
     });
     ctx.tmux.setTitle(name);
@@ -310,7 +312,7 @@ function adoptLocked(ctx: Context, name: string, agent: string, origin?: string)
   const producers = sessionProducers(ctx, name);
   if (producers.some((producer) => producer.argvIssue)) throw new BerthError(producers.find((producer) => producer.argvIssue)!.argvIssue!);
   const lifetime = producers[0] ? processLifetime(producers[0].pid)?.key : undefined;
-  const resetBinding = Boolean(live?.meta.bindingIssue || changingAgent || (lifetime && live?.meta.conversation && live.meta.producerLifetime !== lifetime));
+  const resetBinding = Boolean(live?.meta.bindingIssue || changingAgent || (lifetime && live?.meta.agentSessionId && live.meta.producerLifetime !== lifetime));
   if (producers.length > 1 || (producers.length === 1 && producers[0].agent !== agent)) {
     throw new BerthError('Selected agent does not match the independent producer in this session.', ExitCode.usage);
   }
@@ -318,7 +320,7 @@ function adoptLocked(ctx: Context, name: string, agent: string, origin?: string)
     throw new BerthError('Separate independent agents into their own sessions before adopting again.', ExitCode.usage);
   }
   ctx.tmux.setMeta(name, {
-    ...(resetBinding ? { bindingIssue: '', producerPane: producers[0]?.pane ?? '', producerLifetime: lifetime ?? '', restoreSource: '', profile: '', conversation: '', state: '', topic: '', note: '', recovery: '', recoveryAt: '', recoveryDetail: '' } : {}),
+    ...(resetBinding ? { bindingIssue: '', producerPane: producers[0]?.pane ?? '', producerLifetime: lifetime ?? '', restoreSource: '', profile: '', agentSessionId: '', state: '', topic: '', note: '', recovery: '', recoveryAt: '', recoveryDetail: '' } : {}),
     argvVerified: producers[0] ? '1' : (changingAgent ? '' : live?.meta.argvVerified),
     agent: adapter.id,
     sid: live?.meta.sid ?? randomUUID(),
@@ -351,7 +353,7 @@ export function sendAgentLine(ctx: Context, name: string, agent: string, line: s
 export function rename(ctx: Context, from: string, to: string): void {
   withLock(ctx.config.stateDir, () => renameLocked(ctx, from, to));
   // Protocol naming is best effort and never blocks or fails the rename.
-  void nameConversation(ctx, to).catch(() => false);
+  void nameAgentSession(ctx, to).catch(() => false);
 }
 
 function renameLocked(ctx: Context, from: string, to: string): void {
@@ -372,16 +374,16 @@ function renameLocked(ctx: Context, from: string, to: string): void {
     snapshotQuietly(ctx);
     throw error;
   }
-  // The agent's own conversation name follows by protocol or its next hook (spec §4.2.1),
-  // only from the Berth session that keeps a shared agent conversation (spec §4.2).
-  const share = sharedConversations(ctx.tmux.listSessions()).get(to);
+  // The agent's own session name follows by protocol or its next hook (spec §4.2.1),
+  // only from the Berth session that keeps a shared agent session (spec §4.2).
+  const share = sharedAgentSessions(ctx.tmux.listSessions()).get(to);
   // The pending rename remembers the name it replaced, to tell a later title set in the agent.
-  if (namesConversations(live.meta.agent) && (!share || share.keeper === to)) ctx.tmux.setMeta(to, { nameSync: from });
+  if (namesAgentSessions(live.meta.agent) && (!share || share.keeper === to)) ctx.tmux.setMeta(to, { nameSync: from });
 }
 
 /**
- * The session takes the title a person gave its conversation, or a default
- * name when the conversation has none (spec §4.2.1). Returns the name in use.
+ * The session takes the title a person gave its agent session, or a default
+ * name when the agent session has none (spec §4.2.1). Returns the name in use.
  */
 export function followTitle(ctx: Context, session: string, title: string, cwd: string): string {
   const base = title ? (sessionNameIssue(title) ? suggestSessionName(title) : title) : sanitizeName(basename(cwd));
@@ -419,7 +421,7 @@ function forgetLocked(ctx: Context, name: string): void {
   takeSnapshot(ctx, new Date(), [name]);
 }
 
-const STAMPABLE = new Set(['agent', 'cwd', 'argv', 'conversation', 'origin', 'state', 'note', 'topic', 'ownerWorkspace']);
+const STAMPABLE = new Set(['agent', 'cwd', 'argv', 'agentSessionId', 'origin', 'state', 'note', 'topic', 'ownerWorkspace']);
 
 export function stamp(ctx: Context, name: string, values: Record<string, string>): void {
   return withLock(ctx.config.stateDir, () => stampLocked(ctx, name, values));
@@ -437,14 +439,14 @@ function stampLocked(ctx: Context, name: string, values: Record<string, string>)
   if (meta.argv !== undefined) meta = { ...meta, argvVerified: '1' };
   const prior = ctx.tmux.listSessions().find((session) => session.name === name)?.meta;
   if (meta.agent && prior?.agent && meta.agent !== prior.agent) adoptLocked(ctx, name, meta.agent, meta.origin);
-  if (meta.conversation !== undefined && meta.conversation !== prior?.conversation) {
+  if (meta.agentSessionId !== undefined && meta.agentSessionId !== prior?.agentSessionId) {
     meta = { ...meta, recovery: '', recoveryAt: '', recoveryDetail: '', state: meta.state ?? '', note: meta.note ?? '', topic: meta.topic ?? '' };
   }
-  if (meta.conversation) {
+  if (meta.agentSessionId) {
     const agent = meta.agent ?? prior?.agent;
     if (agent && agent !== 'shell') {
       const producers = sessionProducers(ctx, name);
-      if (producers.length > 1 || (producers[0] && producers[0].agent !== agent)) throw new BerthError('Cannot bind a conversation to an incompatible producer.');
+      if (producers.length > 1 || (producers[0] && producers[0].agent !== agent)) throw new BerthError('Cannot bind an agent session to an incompatible producer.');
       meta = { ...meta, profile: JSON.stringify(captureProfile(agent, ctx.env)), ...(producers[0] ? {
         producerPane: producers[0].pane, producerLifetime: processLifetime(producers[0].pid)?.key,
       } : {}) };
@@ -459,7 +461,7 @@ function stampLocked(ctx: Context, name: string, values: Record<string, string>)
   // What a restore needs changed: record it now, not at the next session event.
   // Re-stamping what the session already has (every click in a frontend does) changes nothing to record (spec §5.3).
   const changed = (k: keyof SessionMeta) => k in meta && (meta[k] ?? '') !== (prior?.[k] ?? ''); // tmux reads an empty value back as unset
-  if ((['agent', 'cwd', 'argv', 'argvVerified', 'conversation', 'profile', 'origin', 'ownerWorkspace'] as const).some(changed)) snapshotQuietly(ctx);
+  if ((['agent', 'cwd', 'argv', 'argvVerified', 'agentSessionId', 'profile', 'origin', 'ownerWorkspace'] as const).some(changed)) snapshotQuietly(ctx);
 }
 
 /** Note that marks a waiting state raised by a terminal bell rather than a hook. */

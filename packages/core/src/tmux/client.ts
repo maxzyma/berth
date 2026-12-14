@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { BerthError, ExitCode } from '../errors.js';
+import { earlierOption } from '../compat/legacy-names.js';
 
 /** Berth metadata stored on a tmux session as user options (spec §4). */
-export const META_KEYS = ['agent', 'cwd', 'argv', 'argvVerified', 'conversation', 'origin', 'state', 'stateRevision', 'activityTiming', 'nativeCheckedAt', 'nativeTranscript', 'nativeCodexSelection', 'note', 'topic', 'producerPane', 'producerLifetime', 'bindingIssue', 'recovery', 'recoveryAt', 'recoveryDetail', 'ownerWorkspace', 'restoreSource', 'profile', 'nameSync', 'messageAt', 'boundAt', 'followsTitle', 'sid', 'label'] as const;
+export const META_KEYS = ['agent', 'cwd', 'argv', 'argvVerified', 'agentSessionId', 'origin', 'state', 'stateRevision', 'activityTiming', 'nativeCheckedAt', 'nativeTranscript', 'nativeCodexSelection', 'awaitingSubagents', 'note', 'topic', 'producerPane', 'producerLifetime', 'bindingIssue', 'recovery', 'recoveryAt', 'recoveryDetail', 'ownerWorkspace', 'restoreSource', 'profile', 'nameSync', 'messageAt', 'boundAt', 'sid', 'label'] as const;
 export type MetaKey = (typeof META_KEYS)[number];
 export type SessionMeta = Partial<Record<MetaKey, string>>;
 
@@ -61,7 +62,7 @@ export class Tmux {
   }
 
   listSessions(): LiveSession[] {
-    const fields = ['session_name', 'session_attached', '?session_path,#{session_path},#{pane_current_path}', 'start_time', 'pid', 'session_id', 'pane_dead', 'pane_dead_status', 'pane_dead_signal', ...META_KEYS.map((k) => `@berth_${k}`)];
+    const fields = ['session_name', 'session_attached', '?session_path,#{session_path},#{pane_current_path}', 'start_time', 'pid', 'session_id', 'pane_dead', 'pane_dead_status', 'pane_dead_signal', ...META_KEYS.map((k) => `@berth_${k}`), `@berth_${earlierOption('agentSessionId')}`];
     const result = this.run(['list-sessions', '-F', formatFields(fields)], true);
     if (!result.ok) {
       if (/no server running|No such file or directory|Connection refused/i.test(result.stderr)) return [];
@@ -81,6 +82,8 @@ export class Tmux {
             } else meta[key] = value;
           }
         });
+        // legacy-names
+        if (values[META_KEYS.length]) meta.agentSessionId = values[META_KEYS.length];
         const exited = exitOf(dead, status, signal);
         return { name, attachedClients: Number(attached) || 0, path, meta, serverStart, sessionId, ...(exited ? { exited } : {}) };
       });
@@ -146,7 +149,10 @@ export class Tmux {
 
   /** One Berth option of a live session; empty when unset. */
   private option(name: string, key: MetaKey): string {
-    return this.run(['show-options', '-v', '-q', '-t', `=${name}:`, `@berth_${key}`], true).stdout.replace(/\n$/, '');
+    const read = (suffix: string) => this.run(['show-options', '-v', '-q', '-t', `=${name}:`, `@berth_${suffix}`], true).stdout.replace(/\n$/, '');
+    // legacy-names
+    const earlier = earlierOption(key);
+    return (earlier && read(earlier)) || read(key);
   }
 
   setMeta(name: string, meta: SessionMeta): void {
@@ -154,16 +160,21 @@ export class Tmux {
     // A recorded prompt, reply or request moves the last message time; clearing state keeps it (spec §6, Order).
     const messageAt = latestEventTime(timed.activityTiming);
     const messaged = messageAt ? { ...timed, messageAt } : timed;
-    // A binding that changes to another conversation ID records when (spec §4.2).
-    const rebound = meta.conversation !== undefined && meta.conversation !== this.option(name, 'conversation');
-    const values = rebound ? { ...messaged, boundAt: meta.conversation ? new Date().toISOString() : '' } : messaged;
+    // A binding that changes to another agent session ID records when (spec §4.2).
+    const rebound = meta.agentSessionId !== undefined && meta.agentSessionId !== this.option(name, 'agentSessionId');
+    const values = rebound ? { ...messaged, boundAt: meta.agentSessionId ? new Date().toISOString() : '' } : messaged;
     const commands = Object.entries(values).flatMap(([key, value]) => {
       if (value === undefined) return [];
       // Argument values must survive the line-delimited tmux transport unchanged.
       const encoded = key === 'argv' && (/[\r\n\x1f]/.test(value) || value.startsWith('berth-json:'))
         ? `berth-json:${JSON.stringify(value)}` : value;
       // tmux reads an argument's final `;` as a command separator; `\;` keeps it literal.
-      return [['set-option', '-t', `=${name}:`, `@berth_${key}`, encoded.endsWith(';') ? `${encoded.slice(0, -1)}\\;` : encoded]];
+      const earlier = earlierOption(key);
+      return [
+        ['set-option', '-t', `=${name}:`, `@berth_${key}`, encoded.endsWith(';') ? `${encoded.slice(0, -1)}\\;` : encoded],
+        // legacy-names: one spelling per session, so the earlier one goes when today's is written.
+        ...(earlier ? [['set-option', '-u', '-t', `=${name}:`, `@berth_${earlier}`]] : []),
+      ];
     });
     if (commands.length) this.run(commands.flatMap((args, index) => index ? [';', ...args] : args));
   }

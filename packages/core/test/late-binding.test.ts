@@ -9,7 +9,7 @@ import { shellQuote } from '../src/shell.js';
 import { sessionProducers } from '../src/registry/discover.js';
 import { CLI, sandbox, waitFor } from './helpers.js';
 
-const EVENTS = { claude: 'UserPromptSubmit', codex: 'UserPromptSubmit', gemini: 'BeforeAgent',
+const EVENTS = { claude: 'UserPromptSubmit', codex: 'UserPromptSubmit', antigravity: 'PreInvocation',
   opencode: 'session.status', copilot: 'userPromptSubmitted', cursor: 'beforeSubmitPrompt', kimi: 'UserPromptSubmit' };
 
 test('late identity rejects foreign context, unknown events and contradictory aliases', () => {
@@ -22,12 +22,15 @@ test('late identity rejects foreign context, unknown events and contradictory al
     }
     assert.equal(lateBindingId(agent, 'not-registered', { session_id: 'root-id' }), undefined);
   }
-  for (const [agent, event] of Object.entries({ claude: 'Stop', codex: 'Stop', gemini: 'AfterAgent',
+  for (const [agent, event] of Object.entries({ claude: 'Stop', codex: 'Stop', antigravity: 'Stop',
     opencode: 'session.idle', copilot: 'agentStop', cursor: 'stop', kimi: 'Stop' })) {
     const key = agent === 'cursor' ? 'conversation_id' : agent === 'copilot' ? 'sessionId' : 'session_id';
     assert.equal(lateBindingId(agent, event, { [key]: 'root-id' }), 'root-id');
   }
   assert.equal(lateBindingId('qoder', 'UserPromptSubmit', { session_id: 'id' }), undefined);
+  // Antigravity: the root conversation is identity; a subagent's differing conversation is not.
+  assert.equal(lateBindingId('antigravity', 'Stop', { conversationId: 'root-id', rootConversationId: 'root-id' }), 'root-id');
+  assert.equal(lateBindingId('antigravity', 'Stop', { conversationId: 'child', rootConversationId: 'root-id' }), undefined);
 });
 
 for (const [agent, event] of Object.entries(EVENTS)) {
@@ -51,28 +54,28 @@ fs.writeFileSync(${JSON.stringify(ack)},input);
       await waitFor(() => existsSync(ack) && readFileSync(ack, 'utf8') === line, 'hook receipt');
     };
     await send({ session_id: 'child-id', agent_id: 'worker' });
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
     const paneId = sb.tmux('display-message', '-p', '-t', '=late:', '#{pane_id}').trim();
     const socketPath = sb.tmux('display-message', '-p', '-t', '=late:', '#{socket_path}').trim();
     spawnSync(process.execPath, [CLI, 'hook', agent, event], { env: { ...sb.env,
       TMUX_PANE: paneId, TMUX: `${socketPath},1,0` }, input: JSON.stringify({ session_id: 'forged-id' }) });
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined, 'unrelated caller cannot bind');
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined, 'unrelated caller cannot bind');
     await send({ session_id: 'root-id' });
     const meta = ctx.tmux.listSessions()[0].meta;
-    assert.equal(meta.conversation, 'root-id');
+    assert.equal(meta.agentSessionId, 'root-id');
     assert.ok(meta.profile);
     assert.ok(meta.producerLifetime);
-    assert.equal(ctx.store.newest()?.sessions[0].conversation, 'root-id', 'durable without next inventory');
+    assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, 'root-id', 'durable without next inventory');
     await send({ session_id: 'other-id' });
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'root-id');
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'root-id');
     const otherHome = sb.makeDir('other-profile');
-    ctx.tmux.setMeta('late', { conversation: '', profile: JSON.stringify({ environment: { HOME: otherHome } }) });
+    ctx.tmux.setMeta('late', { agentSessionId: '', profile: JSON.stringify({ environment: { HOME: otherHome } }) });
     await send({ session_id: 'conflicting-profile' });
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
     assert.equal(JSON.parse(ctx.tmux.listSessions()[0].meta.profile!).environment.HOME, otherHome);
-    ctx.tmux.setMeta('late', { conversation: '', profile: '', recovery: 'starting' });
+    ctx.tmux.setMeta('late', { agentSessionId: '', profile: '', recovery: 'starting' });
     await send({ session_id: 'pending-id' });
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
     assert.equal(ctx.tmux.listSessions()[0].meta.recovery, 'starting');
   });
 }

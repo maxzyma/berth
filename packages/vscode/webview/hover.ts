@@ -10,6 +10,8 @@ const CLOSE_DELAY = 180;
 /** Keys that move focus. `:focus-visible` is no evidence of a move: any key pressed after a click turns it on. */
 const NAVIGATION = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
+const REPAIR_LABEL: Record<string, string> = { hooks: 'Install Hooks', inspect: 'Open Session', profile: 'Choose Profile…', options: 'Review Options…', folder: 'Choose Folder…' };
+
 export class HoverCard {
   delay = 500;
   /** Focus last arrived without a click, and the pointer has not been used since (spec §6). */
@@ -33,6 +35,7 @@ export class HoverCard {
     private readonly onVisibility: (visible: boolean) => void = () => {},
     private readonly copyValue: (value: string) => Promise<void> = (value) => navigator.clipboard.writeText(value),
     private readonly checkRecovery: (session: string) => void = () => {},
+    private readonly recoveryAction: (session: string, action: string) => void = () => {},
   ) {
     this.el.id = 'berth-hover';
     this.el.className = 'hover';
@@ -93,6 +96,16 @@ export class HoverCard {
       const request = this.pending;
       if (request?.anchor.isConnected) this.show(request);
     }, this.delay);
+  }
+
+  /** Open at once with focus inside, for an action the user took on this row. */
+  open(anchor: HTMLElement, lines: HoverLine[], settings: ViewSettings | undefined, agent = ''): void {
+    // No visibility change is reported for the card this one replaces.
+    this.active?.anchor.removeAttribute('aria-controls');
+    this.active?.anchor.removeAttribute('aria-describedby');
+    this.dismissed = undefined;
+    this.show({ anchor, lines, settings, agent });
+    this.content.focus({ preventScroll: true });
   }
 
   leave(anchor: HTMLElement): void {
@@ -281,9 +294,19 @@ export class HoverCard {
           button.type = 'button';
           button.className = 'hover-recovery';
           button.textContent = 'Check Recovery Readiness';
+          // The findings are written into these details (spec §6), so they stay open.
+          button.addEventListener('click', () => this.checkRecovery(line.checkRecoveryFor!));
+          section.append(button);
+        }
+        if (line.recoveryAction) {
+          const { session, action } = line.recoveryAction;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'hover-recovery';
+          button.textContent = REPAIR_LABEL[action] ?? action;
           button.addEventListener('click', () => {
             this.hide();
-            this.checkRecovery(line.checkRecoveryFor!);
+            this.recoveryAction(session, action);
           });
           section.append(button);
         }
@@ -304,7 +327,6 @@ export class HoverCard {
     const summary = this.div('hover-summary');
     if (line.sub) {
       summary.append(this.span('sub', line.sub));
-      if (agent) summary.append(this.copyButton(line.sub, 'agent name'));
     }
     if (line.chip) {
       const chip = this.span(`chip tone-${line.chip.tone || 'muted'}`, '');

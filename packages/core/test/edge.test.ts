@@ -35,20 +35,20 @@ test('C12.3 a missing working directory is skipped and reported', async (t) => {
 });
 
 test('C12.4 a missing agent executable is reported without substituting a shell', async (t) => {
-  const sb = sandbox(t, { claude: { resume: '/nonexistent/claude --resume {conversation}' } });
+  const sb = sandbox(t, { claude: { resume: '/nonexistent/claude --resume {agent_session_id}' } });
   const dir = sb.makeDir('e4');
   sb.cli('new', 'claude', '--cwd', dir);
-  sb.cli('stamp', '--session', 'e4', 'conversation=x');
+  sb.cli('stamp', '--session', 'e4', 'agentSessionId=x');
   sb.cli('snapshot');
   killServer(sb);
   assert.match(sb.cli('ensure').stdout, /e4\tskipped-missing-binary/);
   assert.equal(sb.ctx().tmux.hasSession('e4'), false);
 });
 
-test('C12.5 a recorded conversation is always resumed, never silently replaced', async (t) => {
+test('C12.5 a recorded agent session is always resumed, never silently replaced', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'kimi', '--cwd', sb.makeDir('e5'));
-  sb.cli('stamp', '--session', 'e5', 'conversation=maybe-stale');
+  sb.cli('stamp', '--session', 'e5', 'agentSessionId=maybe-stale');
   sb.cli('snapshot');
   killServer(sb);
   sb.cli('ensure');

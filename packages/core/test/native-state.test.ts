@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { geminiCursor } from '../src/agents/gemini-state.js';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -21,7 +20,7 @@ async function fixture(t: TestContext) {
   ctx.tmux.newSession('active', sb.root, `${shellQuote(process.execPath)} ${shellQuote(script)}`);
   const producer = await waitFor(() => sessionProducers(ctx, 'active')[0], 'producer');
   const lifetime = processLifetime(producer.pid)!;
-  ctx.tmux.setMeta('active', { agent: 'claude', conversation: 'exact-id',
+  ctx.tmux.setMeta('active', { agent: 'claude', agentSessionId: 'exact-id',
     producerPane: producer.pane, producerLifetime: lifetime.key, state: 'working',
     profile: JSON.stringify(captureProfile('claude', sb.env)), topic: 'retain topic', note: 'old note' });
   const record = { pid: producer.pid, sessionId: 'exact-id', kind: 'interactive', status: 'idle', startedAt: Date.now() };
@@ -37,7 +36,7 @@ test('CR44 exact native idle clears activity without binding or success', async 
   assert.equal(f.meta().state, undefined);
   assert.equal(f.meta().note, undefined);
   assert.equal(f.meta().topic, 'retain topic');
-  assert.equal(f.meta().conversation, 'exact-id');
+  assert.equal(f.meta().agentSessionId, 'exact-id');
   f.ctx.tmux.setMeta('active', { state: 'done' });
   assert.deepEqual(prepareNativeState(f.ctx), []);
 });
@@ -65,7 +64,7 @@ test('CR44 newer turn invalidates sampled idle even after an activity ABA cycle'
   applyNativeState(f.ctx, observations);
   assert.equal(f.meta().state, 'working');
   const next = observeNativeState(f.ctx, prepareNativeState(f.ctx));
-  f.ctx.tmux.setMeta('active', { conversation: 'replacement-id' });
+  f.ctx.tmux.setMeta('active', { agentSessionId: 'replacement-id' });
   applyNativeState(f.ctx, next);
   assert.equal(f.meta().state, 'working');
 });
@@ -107,34 +106,7 @@ test('CR45 an unresponsive native query is killed even when it ignores SIGTERM',
   assert.equal(f.meta().state, 'working');
 });
 
-test('CR59 Gemini cancellation reconciles only the verified unchanged producer and turn', async (t) => {
-  const sb = sandbox(t), bin = sb.makeDir('bin');
-  const script = join(bin, 'gemini');
-  writeFileSync(script, `#!${process.execPath}\nsetInterval(()=>{},10000);`); chmodSync(script, 0o755);
-  const ctx = sb.ctx(); ctx.tmux.newSession('gemini', sb.root, `${shellQuote(process.execPath)} ${shellQuote(script)}`);
-  const producer = await waitFor(() => sessionProducers(ctx, 'gemini')[0], 'Gemini producer');
-  const root = join(sb.env.HOME!, '.gemini'); mkdirSync(root, { recursive: true });
-  const file = join(root, 'session.jsonl');
-  writeFileSync(file, `${JSON.stringify({ sessionId: 'bound' })}\n`);
-  ctx.tmux.setMeta('gemini', { agent: 'gemini', conversation: 'bound', producerPane: producer.pane,
-    producerLifetime: processLifetime(producer.pid)!.key, state: 'working',
-    profile: JSON.stringify(captureProfile('gemini', sb.env)), nativeTranscript: geminiCursor(file, 'bound', sb.env) });
-  appendFileSync(file, `${JSON.stringify({ id: 'cancel', type: 'info', content: 'Request cancelled.', timestamp: new Date().toISOString() })}\n`);
-  const observed = observeNativeState(ctx, prepareNativeState(ctx));
-  assert.equal(observed.length, 1);
-  ctx.tmux.setMeta('gemini', { state: 'working' });
-  applyNativeState(ctx, observed);
-  assert.equal(ctx.tmux.listSessions()[0].meta.state, 'working', 'new revision rejects old observation');
-  ctx.tmux.setMeta('gemini', { state: 'done' });
-  applyNativeState(ctx, observeNativeState(ctx, prepareNativeState(ctx)));
-  assert.equal(ctx.tmux.listSessions()[0].meta.state, undefined, 'cancel overrides late completion');
-  ctx.tmux.setMeta('gemini', { state: 'working', nativeTranscript: geminiCursor(file, 'bound', sb.env) });
-  assert.deepEqual(observeNativeState(ctx, prepareNativeState(ctx)), [], 'old cancellation predates new cursor');
-  ctx.tmux.setMeta('gemini', { producerLifetime: 'different-process' });
-  assert.deepEqual(prepareNativeState(ctx), []);
-});
-
-test('legacy producer identity normalizes without losing the conversation and native idle clears working', { skip: process.platform !== 'darwin' }, async t => {
+test('legacy producer identity normalizes without losing the agent session and native idle clears working', { skip: process.platform !== 'darwin' }, async t => {
   const f = await fixture(t);
   const producer = sessionProducers(f.ctx, 'active')[0];
   const boot = spawnSync('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8' });
@@ -143,7 +115,7 @@ test('legacy producer identity normalizes without losing the conversation and na
   f.ctx.tmux.setMeta('active', { producerLifetime: legacy, bindingIssue: PRODUCER_CHANGED });
   discover(f.ctx);
   assert.equal(f.meta().bindingIssue, undefined);
-  assert.equal(f.meta().conversation, 'exact-id');
+  assert.equal(f.meta().agentSessionId, 'exact-id');
   assert.equal(f.meta().producerLifetime, processLifetime(producer.pid)!.key);
   applyNativeState(f.ctx, observeNativeState(f.ctx, prepareNativeState(f.ctx)));
   assert.equal(f.meta().state, undefined);
@@ -157,7 +129,7 @@ test('verified native waiting ends the working indicator without answering the a
   writeFileSync(f.report, JSON.stringify([{ ...f.record, status: 'waiting' }]));
   applyNativeState(f.ctx, observeNativeState(f.ctx, prepareNativeState(f.ctx)));
   assert.equal(f.meta().state, 'waiting');
-  assert.equal(f.meta().conversation, 'exact-id');
+  assert.equal(f.meta().agentSessionId, 'exact-id');
   f.ctx.tmux.setMeta('active', { note: 'Keep the permission question' });
   assert.deepEqual(observeNativeState(f.ctx, prepareNativeState(f.ctx)), []);
   assert.equal(f.meta().note, 'Keep the permission question');

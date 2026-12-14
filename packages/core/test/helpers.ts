@@ -47,7 +47,7 @@ function agentConfig(standin: string, argvDir: string, overrides: Record<string,
     if (adapter.id === 'shell') continue;
     const custom = overrides[adapter.id] ?? {};
     const launch = custom.launch ?? `${standin} ${argvDir}/{name} ${adapter.id} launch {args}`;
-    const resume = custom.resume ?? `${standin} ${argvDir}/{name} ${adapter.id} resume {conversation} {args}`;
+    const resume = custom.resume ?? `${standin} ${argvDir}/{name} ${adapter.id} resume {agent_session_id} {args}`;
     lines.push(`[agents.${adapter.id}]`, `launch = ${JSON.stringify(launch)}`, `resume = ${JSON.stringify(resume)}`, '');
   }
   return lines.join('\n');
@@ -77,7 +77,7 @@ export function sandbox(t: TestContext, overrides: Record<string, { launch?: str
     // Closures settle at once unless a test is about the wait (spec §5.3).
     BERTH_CLOSURE_GRACE_SECONDS: '0',
   };
-  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'QODER_CONFIG_DIR', 'COPILOT_HOME', 'KIMI_CODE_HOME',
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'QODER_CONFIG_DIR', 'COPILOT_HOME', 'KIMI_CODE_HOME',
     'BERTH_CONFIG', 'BERTH_STATE_DIR', 'BERTH_TMUX_SOCKET_PATH', 'BERTH_TMUX', 'BERTH_AUTO_ADOPT']) delete env[key];
   delete env.TMUX;
   delete env.TMUX_PANE;

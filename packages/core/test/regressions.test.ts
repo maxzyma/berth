@@ -45,15 +45,15 @@ test('R-hooks session names with quotes reach the hooks intact; state stays per 
   assert.ok(sb.ctx().store.root === store);
 });
 
-test('R-snapshot new sessions and new conversation ids are snapshotted at once', async (t) => {
+test('R-snapshot new sessions and new agent session ids are snapshotted at once', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('fresh'));
-  sb.cli('stamp', '--session', 'fresh', 'conversation=c-1');
+  sb.cli('stamp', '--session', 'fresh', 'agentSessionId=c-1');
   killServer(sb);
   assert.match(sb.cli('ensure').stdout, /fresh\tresume-requested/, 'restorable without a manual snapshot');
 });
 
-test('R-binding Claude transcript titles cannot establish a conversation identity', async (t) => {
+test('R-binding Claude transcript titles cannot establish an agent session identity', async (t) => {
   const sb = sandbox(t);
   const dir = sb.makeDir('named.proj');
   sb.cli('new', 'claude', '--cwd', dir, '--name', 'titled');
@@ -65,7 +65,7 @@ test('R-binding Claude transcript titles cannot establish a conversation identit
   writeFileSync(join(project, 'other.jsonl'), `${JSON.stringify({ type: 'custom-title', customTitle: 'someone-else' })}\n`);
   const dirOut = sb.cli('snapshot').stdout.trim();
   const data = JSON.parse(readFileSync(join(dirOut, 'sessions.json'), 'utf8'));
-  assert.equal(data.sessions[0].conversation, '', 'a matching title is not producer evidence');
+  assert.equal(data.sessions[0].agentSessionId, '', 'a matching title is not producer evidence');
 });
 
 test('R-scrollback session names with a slash do not break snapshots', async (t) => {
@@ -88,7 +88,7 @@ test('R-lock a lock left without a pid by a crashed owner is taken over', (t) =>
   assert.equal(withLock(state, () => 'ran', 2_000), 'ran');
 });
 
-test('R-binding Qoder transcript titles cannot establish a conversation identity', async (t) => {
+test('R-binding Qoder transcript titles cannot establish an agent session identity', async (t) => {
   const sb = sandbox(t);
   const dir = sb.makeDir('qoder.proj');
   sb.cli('new', 'qoder', '--cwd', dir, '--name', 'qtitled');
@@ -99,7 +99,7 @@ test('R-binding Qoder transcript titles cannot establish a conversation identity
   delete env.QODER_CONFIG_DIR;
   const out = spawnSync(process.execPath, [CLI, 'snapshot'], { env, encoding: 'utf8' }).stdout.trim();
   const data = JSON.parse(readFileSync(join(out, 'sessions.json'), 'utf8'));
-  assert.equal(data.sessions[0].conversation, '');
+  assert.equal(data.sessions[0].agentSessionId, '');
 });
 
 test('R-termtype a client reporting no terminal type does not make the attach hook fail', async (t) => {
@@ -118,8 +118,8 @@ test('R-reboot a session started after a reboot does not erase the sessions wait
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('a'));
   sb.cli('new', 'codex', '--cwd', sb.makeDir('b'));
-  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
-  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('stamp', '--session', 'a', 'agentSessionId=conv-a');
+  sb.cli('stamp', '--session', 'b', 'agentSessionId=conv-b');
   sb.cli('snapshot');
   killServer(sb); // the reboot: no session-closed hook fires
   sb.cli('new', 'kimi', '--cwd', sb.makeDir('c')); // the user starts something first; its hook snapshots
@@ -136,8 +136,8 @@ test('R-shutdown agents killed moments before the server ends stay recoverable',
   sb.env.BERTH_CLOSURE_GRACE_SECONDS = '30'; // the shutdown ends everything long before a closure settles
   sb.cli('new', 'claude', '--cwd', sb.makeDir('a'));
   sb.cli('new', 'claude', '--cwd', sb.makeDir('b'));
-  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
-  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('stamp', '--session', 'a', 'agentSessionId=conv-a');
+  sb.cli('stamp', '--session', 'b', 'agentSessionId=conv-b');
   sb.cli('snapshot');
   const closed = join(sb.ctx().config.stateDir, 'closed');
   // The shutdown reaches the agent first and it exits cleanly: its session closes while the server still runs.
@@ -158,8 +158,8 @@ test('R-shutdown a killed server closes its sessions together and none of them e
   sb.env.BERTH_CLOSURE_GRACE_SECONDS = '30';
   sb.cli('new', 'claude', '--cwd', sb.makeDir('a'));
   sb.cli('new', 'claude', '--cwd', sb.makeDir('b'));
-  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
-  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('stamp', '--session', 'a', 'agentSessionId=conv-a');
+  sb.cli('stamp', '--session', 'b', 'agentSessionId=conv-b');
   sb.cli('snapshot');
   const closed = join(sb.ctx().config.stateDir, 'closed');
   sb.tmux('kill-server'); // orderly: every session-closed hook fires

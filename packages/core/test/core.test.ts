@@ -34,7 +34,7 @@ test('C1 ls lists managed, unmanaged and stopped sessions', async (t) => {
   const gone = all.find((r) => r.name === 'gone');
   assert.equal(gone?.live, false);
   assert.equal(gone?.agent, 'codex');
-  for (const key of ['name', 'managed', 'agent', 'cwd', 'conversation', 'origin', 'state', 'note', 'attachedClients', 'live']) {
+  for (const key of ['name', 'managed', 'agent', 'cwd', 'agentSessionId', 'origin', 'state', 'note', 'attachedClients', 'live']) {
     assert.ok(key in (web1 ?? {}), `missing field ${key}`);
   }
 });
@@ -87,27 +87,27 @@ test('C4 adopt makes an unmanaged session managed without restarting it', async 
   const sb = sandbox(t);
   sb.tmux('new-session', '-d', '-s', 'old', 'sleep 3600');
   const pidBefore = sb.tmux('display-message', '-p', '-t', '=old:', '#{pane_pid}').trim();
-  assert.equal(sb.cli('adopt', 'old', '--agent', 'gemini', '--origin', 'vscode').status, 0);
+  assert.equal(sb.cli('adopt', 'old', '--agent', 'antigravity', '--origin', 'vscode').status, 0);
   const pidAfter = sb.tmux('display-message', '-p', '-t', '=old:', '#{pane_pid}').trim();
   assert.equal(pidAfter, pidBefore);
   const row = rows(sb).find((x) => x.name === 'old');
-  assert.deepEqual([row?.managed, row?.agent, row?.origin], [true, 'gemini', 'vscode']);
+  assert.deepEqual([row?.managed, row?.agent, row?.origin], [true, 'antigravity', 'vscode']);
 });
 
-test('C5 stamp updates conversation and state; the newest stamp wins', async (t) => {
+test('C5 stamp updates agent session and state; the newest stamp wins', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('c5'));
-  sb.cli('stamp', '--session', 'c5', 'conversation=first', 'state=working');
-  sb.cli('stamp', '--session', 'c5', 'conversation=second', 'state=waiting');
+  sb.cli('stamp', '--session', 'c5', 'agentSessionId=first', 'state=working');
+  sb.cli('stamp', '--session', 'c5', 'agentSessionId=second', 'state=waiting');
   const row = rows(sb).find((x) => x.name === 'c5');
-  assert.deepEqual([row?.conversation, row?.state], ['second', 'waiting']);
+  assert.deepEqual([row?.agentSessionId, row?.state], ['second', 'waiting']);
   assert.equal(sb.cli('stamp', '--session', 'c5', 'bogus=1').status, 2);
 });
 
 test('C6 snapshot writes the v1 format atomically and keeps the newest K', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'codex', '--cwd', sb.makeDir('c6'), '--origin', 'iterm2');
-  sb.cli('stamp', '--session', 'c6', 'conversation=abc');
+  sb.cli('stamp', '--session', 'c6', 'agentSessionId=abc');
   const dirs: string[] = [];
   for (let i = 0; i < 7; i++) dirs.push(sb.cli('snapshot').stdout.trim());
   const ctx = sb.ctx();
@@ -117,7 +117,7 @@ test('C6 snapshot writes the v1 format atomically and keeps the newest K', async
   const data = JSON.parse(readFileSync(join(kept[0], 'sessions.json'), 'utf8'));
   assert.equal(data.version, 1);
   assert.deepEqual(data.sessions, [
-    { profile: data.sessions[0].profile, followsTitle: true, sid: data.sessions[0].sid, name: 'c6', cwd: sb.makeDir('c6'), agent: 'codex', argv: data.sessions[0].argv, argvVerified: true, conversation: 'abc', origin: 'iterm2', serverStart: data.sessions[0].serverStart, sessionId: data.sessions[0].sessionId },
+    { profile: data.sessions[0].profile, sid: data.sessions[0].sid, name: 'c6', cwd: sb.makeDir('c6'), agent: 'codex', argv: data.sessions[0].argv, argvVerified: true, agentSessionId: 'abc', origin: 'iterm2', serverStart: data.sessions[0].serverStart, sessionId: data.sessions[0].sessionId },
   ]);
   assert.equal(data.sessions[0].profile.environment.HOME, sb.env.HOME);
   assert.equal(data.sessions[0].profile.environment.XDG_CONFIG_HOME, sb.env.XDG_CONFIG_HOME);
@@ -131,7 +131,7 @@ test('C7 after the server dies, ensure rebuilds each managed session with its re
   const sb = sandbox(t);
   const dir = sb.makeDir('c7');
   sb.cli('new', 'claude', '--cwd', dir, '--', '--model', 'opus', 'initial prompt');
-  sb.cli('stamp', '--session', 'c7', 'conversation=conv-1');
+  sb.cli('stamp', '--session', 'c7', 'agentSessionId=conv-1');
   sb.cli('snapshot');
   killServer(sb);
   const r = sb.cli('ensure');
@@ -140,15 +140,15 @@ test('C7 after the server dies, ensure rebuilds each managed session with its re
   const argv = await waitFor(() => sb.argv('c7')?.includes('resume') && sb.argv('c7'), 'resume argv');
   assert.deepEqual(argv, ['claude', 'resume', 'conv-1', '--model', 'opus']);
   const row = rows(sb).find((x) => x.name === 'c7');
-  assert.deepEqual([row?.live, row?.conversation, row?.cwd], [true, 'conv-1', dir]);
+  assert.deepEqual([row?.live, row?.agentSessionId, row?.cwd], [true, 'conv-1', dir]);
 });
 
 test('C8 ensure --origin rebuilds only that origin', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('a'), '--origin', 'vscode');
   sb.cli('new', 'claude', '--cwd', sb.makeDir('b'), '--origin', 'iterm2');
-  sb.cli('stamp', '--session', 'a', 'conversation=conv-a');
-  sb.cli('stamp', '--session', 'b', 'conversation=conv-b');
+  sb.cli('stamp', '--session', 'a', 'agentSessionId=conv-a');
+  sb.cli('stamp', '--session', 'b', 'agentSessionId=conv-b');
   sb.cli('snapshot');
   killServer(sb);
   sb.cli('ensure', '--origin', 'vscode');
@@ -160,7 +160,7 @@ test('C9 (C12.2) two concurrent ensure calls rebuild each session once', async (
   const sb = sandbox(t);
   for (const name of ['p', 'q', 'r']) {
     sb.cli('new', 'claude', '--cwd', sb.makeDir(name));
-    sb.cli('stamp', '--session', name, `conversation=conv-${name}`);
+    sb.cli('stamp', '--session', name, `agentSessionId=conv-${name}`);
   }
   sb.cli('snapshot');
   killServer(sb);
@@ -174,12 +174,12 @@ test('C9 (C12.2) two concurrent ensure calls rebuild each session once', async (
   }
 });
 
-test('C10 an unbound session is skipped without silently starting a new conversation', async (t) => {
+test('C10 an unbound session is skipped without silently starting a new agent session', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('c10'));
   sb.cli('snapshot');
   killServer(sb);
   assert.match(sb.cli('ensure').stdout, /c10\tskipped-unbound/);
   assert.equal(sb.ctx().tmux.hasSession('c10'), false);
-  assert.match(sb.cli('doctor').stdout, /c10: conversation not bound/);
+  assert.match(sb.cli('doctor').stdout, /c10: agent session not bound/);
 });

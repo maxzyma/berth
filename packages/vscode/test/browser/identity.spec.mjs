@@ -42,7 +42,7 @@ test('unknown saved profile has an explicit recovery instruction', async ({ page
   await frame.locator('body').evaluate(() => window.sendModel(window.variants.unknownProfile));
   await frame.locator('[id="s:03-session"]').hover();
   await page.clock.runFor(100);
-  await expect(frame.getByRole('dialog')).toContainText('Choose Recovery Profile before resuming this conversation.');
+  await expect(frame.getByRole('dialog')).toContainText('Choose Recovery Profile before resuming this agent session.');
 });
 
 
@@ -84,7 +84,7 @@ test('window membership is not selection and recovery readiness stays in details
 });
 
 
-test('stopped-session details exposes recovery check for the exact session', async ({ page }) => {
+test('stopped-session details ask for the recovery check of the exact session and stay open', async ({ page }) => {
   await page.clock.install();
   await page.goto(`${server.url}/frame?theme=dark&width=300`);
   const frame = page.frameLocator('iframe');
@@ -93,7 +93,8 @@ test('stopped-session details exposes recovery check for the exact session', asy
   await frame.locator('[id="s:03-session"]').hover();
   await page.clock.runFor(100);
   await frame.getByRole('button', { name: 'Check Recovery Readiness' }).click();
-  await expect(frame.getByRole('dialog')).toBeHidden();
+  // The findings are written into these details, so they stay open (spec §6).
+  await expect(frame.getByRole('dialog')).toBeVisible();
   expect(await frame.locator('body').evaluate(() => window.messages.filter(m => m.type === 'checkRecovery'))).toEqual([{ type: 'checkRecovery', session: '03-session' }]);
 });
 

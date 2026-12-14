@@ -75,7 +75,7 @@ test('native Copilot offline binding, completion and exact-ID recovery', {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const sb = sandbox(t, { copilot: { launch: 'copilot {args}', resume: 'copilot --resume={conversation} {args}' } });
+  const sb = sandbox(t, { copilot: { launch: 'copilot {args}', resume: 'copilot --resume={agent_session_id} {args}' } });
   for (const key of Object.keys(sb.env)) {
     if (/KEY|TOKEN|SECRET|PASSWORD/.test(key) || /^(COPILOT_|GITHUB_|GH_|VSCODE_|ITERM_|TERM_PROGRAM|TERM_SESSION_ID)/.test(key)) delete sb.env[key];
   }
@@ -112,7 +112,7 @@ test('native Copilot offline binding, completion and exact-ID recovery', {
     extraArgs: ['--no-auto-update', '--disable-client-telemetry', '--disable-builtin-mcps'] });
   await ready();
   await turn('fixture original prompt');
-  const id = row()?.conversation;
+  const id = row()?.agentSessionId;
   assert.ok(id);
   const profile = row()?.profile;
   killServer(sb);
@@ -121,7 +121,7 @@ test('native Copilot offline binding, completion and exact-ID recovery', {
   // The native resume hook is lazy: opening history alone does not acknowledge it.
   await turn('fixture followup prompt');
   await waitFor(() => row()?.recovery === 'confirmed', 'exact recovery acknowledgement', 20_000);
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
   assert.deepEqual(row()?.profile, profile);
   assert.ok(JSON.stringify(requests.at(-1)?.messages).includes('fixture original prompt'), 'native history survives recovery');
   mode = 'failure';
@@ -138,7 +138,7 @@ test('native Copilot offline binding, completion and exact-ID recovery', {
   await waitFor(() => inventory(ctx).find((item) => item.name === 'native-copilot')?.state === '', 'cancelled turn clears activity', 10_000);
   mode = 'success';
   await turn('fixture after cancellation');
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
   const finishTools = async () => {
     mode = 'success';
     for (const finish of heldResponses) finish();
@@ -187,5 +187,5 @@ test('native Copilot offline binding, completion and exact-ID recovery', {
   assert.equal(readFileSync(join(sb.root, 'first-marker'), 'utf8'), 'first-proof');
   assert.equal(existsSync(join(sb.root, 'second-marker')), true);
   await finishTools();
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
 });

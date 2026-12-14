@@ -17,7 +17,7 @@ test('CR62 Copilot recovery preserves configuration without replaying startup wo
   const originalArgv = `copilot -i '--allow-all-tools' --name launch-name --session-id old ${options.map(x => JSON.stringify(x)).join(' ')}`;
   assert.deepEqual(keptArgs(adapter, originalArgv), options);
   assert.equal(recoveryOptionsRequired('copilot', originalArgv, true), false);
-  assert.deepEqual(shellSplit(resumeCommand({ adapter, name: 'job', cwd: '/', overrides: {}, conversation: 'bound', originalArgv })!),
+  assert.deepEqual(shellSplit(resumeCommand({ adapter, name: 'job', cwd: '/', overrides: {}, agentSessionId: 'bound', originalArgv })!),
     ['copilot', '--resume=bound', ...options]);
   assert.equal(recoveryOptionsRequired('copilot', 'copilot --future-option --allow-all-tools', true), true);
   assert.equal(recoveryOptionsRequired('copilot', 'copilot --deny-tool', true), true);
@@ -40,7 +40,7 @@ test('CR27 discarded option values cannot grant permission on resume', () => {
 });
 
 test('CR28 explicit MCP restriction survives exact-ID recovery', () => {
-  const command = resumeCommand({ adapter: claude, name: 'job', cwd: '/', overrides: {}, conversation: 'exact', originalArgv: 'claude --strict-mcp-config --mcp-config only.json' });
+  const command = resumeCommand({ adapter: claude, name: 'job', cwd: '/', overrides: {}, agentSessionId: 'exact', originalArgv: 'claude --strict-mcp-config --mcp-config only.json' });
   assert.deepEqual(shellSplit(command!), ['claude', '--resume', 'exact', '--strict-mcp-config', '--mcp-config', 'only.json']);
   assert.equal(recoveryOptionsRequired('claude', 'claude --future-restriction', true), true, 'unrecognized restrictions require review');
 });
@@ -54,7 +54,7 @@ test('CR29 variadic options preserve all values, repeats, empty values and bound
 
 test('unknown verified syntax blocks launch and explicit review accepts variadic options', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
-  ctx.store.write([{ name: 'review', agent: 'claude', cwd: sb.root, argv: 'claude --unknown --dangerously-skip-permissions', argvVerified: true, conversation: 'exact', origin: 'none', profile: captureProfile('claude', sb.env) }], {});
+  ctx.store.write([{ name: 'review', agent: 'claude', cwd: sb.root, argv: 'claude --unknown --dangerously-skip-permissions', argvVerified: true, agentSessionId: 'exact', origin: 'none', profile: captureProfile('claude', sb.env) }], {});
   assert.equal(ensure(ctx)[0].outcome, 'skipped-unverified-arguments');
   assert.equal(ctx.tmux.hasSession('review'), false);
   const before = ctx.store.newest()!.dir;
@@ -65,7 +65,7 @@ test('unknown verified syntax blocks launch and explicit review accepts variadic
   const record = ctx.store.newest()!.sessions[0];
   assert.deepEqual(keptArgs(claude, record.argv), options);
   assert.equal(recoveryOptionsRequired('claude', record.argv, record.argvVerified), false);
-  assert.equal(record.conversation, 'exact');
+  assert.equal(record.agentSessionId, 'exact');
 });
 
 
@@ -87,7 +87,7 @@ test('CR37 Kimi restores its bound agent without creation-only selectors', () =>
     'kimi --agent-file=a.md --agent-file=b.md --model small --plan',
   ]) {
     assert.equal(recoveryOptionsRequired('kimi', originalArgv, true), false);
-    const command = resumeCommand({ adapter, name: 'job', cwd: '/workspace', conversation: 'exact-id', originalArgv, overrides: {} });
+    const command = resumeCommand({ adapter, name: 'job', cwd: '/workspace', agentSessionId: 'exact-id', originalArgv, overrides: {} });
     assert.deepEqual(shellSplit(command!), ['kimi', '--session', 'exact-id', '--model', 'small', '--plan']);
   }
   assert.deepEqual(keptArgs(adapter, "kimi --agent '--yolo' --model small"), ['--model', 'small']);

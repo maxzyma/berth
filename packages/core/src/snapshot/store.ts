@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import type { RecoveryStatus } from '../restore/status.js';
 import { BerthError, ExitCode } from '../errors.js';
+import { fromStored } from '../compat/legacy-names.js';
 
 /** One managed session as recorded in a snapshot (implementation §2.1). */
 export interface SnapshotSession extends RecoveryStatus {
@@ -11,7 +12,7 @@ export interface SnapshotSession extends RecoveryStatus {
   agent: string;
   argv: string;
   argvVerified?: boolean;
-  conversation: string;
+  agentSessionId: string;
   origin: string;
   /** The tmux server lifetime the session was last seen in (absent in older snapshots). */
   serverStart?: string;
@@ -20,14 +21,13 @@ export interface SnapshotSession extends RecoveryStatus {
   profile?: AgentProfile;
   bindingIssue?: string;
   ownerWorkspace?: string;
-  /** Berth created the session, so its name follows the conversation title (spec §4.2.1). */
-  followsTitle?: boolean;
-  /** The session's identity through rename, a change of conversation and restore (spec §4.4). */
+  /** Berth created the session, so its name follows the agent session name (spec §4.2.1). */
+  /** The session's identity through rename, a change of agent session and restore (spec §4.4). */
   sid?: string;
 }
 
 /** Fields this version writes itself. Any other field on a record came from a newer Berth and is kept as found. */
-export const KNOWN_FIELDS = new Set(['name', 'cwd', 'agent', 'argv', 'argvVerified', 'conversation', 'origin', 'serverStart', 'sessionId', 'retained', 'profile', 'bindingIssue', 'ownerWorkspace', 'followsTitle', 'sid', 'recovery', 'recoveryAt', 'recoveryDetail']);
+export const KNOWN_FIELDS = new Set(['name', 'cwd', 'agent', 'argv', 'argvVerified', 'agentSessionId', 'origin', 'serverStart', 'sessionId', 'retained', 'profile', 'bindingIssue', 'ownerWorkspace', 'sid', 'recovery', 'recoveryAt', 'recoveryDetail']);
 
 export interface Snapshot {
   version: 1;
@@ -78,7 +78,9 @@ export class SnapshotStore {
     } catch (error) {
       throw new BerthError(`cannot read snapshot ${file}: ${(error as Error).message}`);
     }
-    const snapshot = data as Snapshot;
+    const stored = data as Snapshot;
+    // legacy-names
+    const snapshot: Snapshot = Array.isArray(stored?.sessions) ? { ...stored, sessions: stored.sessions.map(fromStored) } : stored;
     if (snapshot.version !== SNAPSHOT_VERSION) {
       throw new BerthError(`unsupported snapshot version ${String(snapshot.version)} in ${file}`);
     }

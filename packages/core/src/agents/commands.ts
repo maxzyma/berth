@@ -51,7 +51,7 @@ export interface CommandInput {
   adapter: Adapter;
   name: string;
   cwd: string;
-  /** The user chose the name, so the conversation takes it (spec §4.2.1). */
+  /** The user chose the name, so the agent session takes it (spec §4.2.1). */
   named?: boolean;
   /** Extra arguments for a fresh launch, already split. */
   extraArgs?: string[];
@@ -66,11 +66,11 @@ export function launchCommand(input: CommandInput): string {
 }
 
 /** Resume command, or undefined when the agent has no resume template. */
-export function resumeCommand(input: CommandInput & { conversation: string; originalArgv: string }): string | undefined {
+export function resumeCommand(input: CommandInput & { agentSessionId: string; originalArgv: string }): string | undefined {
   const tpl = template(input.adapter, 'resume', input.overrides);
   if (!tpl) return undefined;
   const args = keptArgs(input.adapter, input.originalArgv).map(shellQuote).join(' ');
-  return renderTemplate(tpl, { name: input.name, cwd: input.cwd, conversation: input.conversation, args });
+  return renderTemplate(tpl, { name: input.name, cwd: input.cwd, agent_session_id: input.agentSessionId, args });
 }
 
 

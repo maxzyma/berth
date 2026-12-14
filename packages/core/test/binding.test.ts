@@ -16,12 +16,12 @@ test('Independent branches are conflicts; nested subagents belong to their paren
   assert.deepEqual(agentsAmong(10, tree).map((p) => p.pid), [11, 13]);
 });
 
-test('Other panes and adapters cannot overwrite bound conversation or state', (t) => {
+test('Other panes and adapters cannot overwrite bound agent session or state', (t) => {
   const sb = sandbox(t);
   const ctx = sb.ctx();
   const cwd = sb.makeDir('project');
   ctx.tmux.newSession('bound', cwd, 'sleep 3600');
-  ctx.tmux.setMeta('bound', { agent: 'claude', cwd, conversation: 'original', state: 'working' });
+  ctx.tmux.setMeta('bound', { agent: 'claude', cwd, agentSessionId: 'original', state: 'working' });
   const socket = sb.tmux('display-message', '-p', '-t', '=bound:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=bound:', '#{pane_id}').trim();
   const env = { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane };
@@ -31,7 +31,7 @@ test('Other panes and adapters cannot overwrite bound conversation or state', (t
   handleHook('codex', 'SessionStart', JSON.stringify({ session_id: 'codex-other' }), { ...env, TMUX_PANE: other });
   const meta = ctx.tmux.listSessions()[0].meta;
   assert.equal(meta.agent, 'claude');
-  assert.equal(meta.conversation, 'original');
+  assert.equal(meta.agentSessionId, 'original');
   assert.equal(meta.state, 'working');
   assert.ok(meta.bindingIssue);
   takeSnapshot(ctx);
@@ -40,11 +40,11 @@ test('Other panes and adapters cannot overwrite bound conversation or state', (t
   assert.equal(ctx.tmux.hasSession('bound'), false);
 });
 
-test('Delayed lifecycle events for a previous conversation are ignored', (t) => {
+test('Delayed lifecycle events for a previous agent session are ignored', (t) => {
   const sb = sandbox(t);
   const ctx = sb.ctx();
   ctx.tmux.newSession('bound', sb.makeDir('project'), 'sleep 3600');
-  ctx.tmux.setMeta('bound', { agent: 'claude', conversation: 'current', state: 'working' });
+  ctx.tmux.setMeta('bound', { agent: 'claude', agentSessionId: 'current', state: 'working' });
   const socket = sb.tmux('display-message', '-p', '-t', '=bound:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=bound:', '#{pane_id}').trim();
   handleHook('claude', 'Stop', JSON.stringify({ session_id: 'previous' }), { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane });

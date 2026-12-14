@@ -29,7 +29,7 @@ const USAGE = `usage: berth <command> [options]
   rename <session> <new name>                  rename a live session and its recovery record
   stamp [--session S] key=value...
   recovery-options <session> -- [options]       review saved recovery options
-  recovery-profile <session> --root <dir>       choose a stopped conversation profile
+  recovery-profile <session> --root <dir>       choose a stopped agent session profile
   snapshot
   forget <session>                             stop restoring a stopped session
   ensure [--origin O] [<session>]
@@ -67,7 +67,7 @@ function need(value: string | undefined, what: string): string {
 
 function formatRows(rows: SessionRow[]): string {
   const lines = rows.map((r) =>
-    [r.name, r.managed ? r.agent : '-', r.state || '-', r.managed ? r.origin : '-', r.live ? 'live' : 'stopped', r.conversation ? 'bound' : '-', r.cwd].join('\t'),
+    [r.name, r.managed ? r.agent : '-', r.state || '-', r.managed ? r.origin : '-', r.live ? 'live' : 'stopped', r.agentSessionId ? 'bound' : '-', r.cwd].join('\t'),
   );
   return ['NAME\tAGENT\tSTATE\tORIGIN\tLIVE\tCONV\tCWD', ...lines].join('\n');
 }
@@ -281,6 +281,7 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       handleHook(need(rest[0], 'agent'), need(rest[1], 'event'), readStdin(), process.env, reply);
       // Hook stdout is parsed by the agent: one JSON object or nothing.
       if (reply.sessionTitle) out(JSON.stringify({ hookSpecificOutput: { hookEventName: rest[1], sessionTitle: reply.sessionTitle } }));
+      else if (reply.paneTitle) out(reply.paneTitle);
       return ExitCode.ok;
     }
     default:

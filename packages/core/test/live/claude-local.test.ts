@@ -59,7 +59,7 @@ test('CR44 native Claude recovery, failures, approvals, cancellation and denial'
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const base = 'claude --model sonnet --strict-mcp-config --setting-sources user --permission-mode default --tools Bash';
-  const sb = sandbox(t, { claude: { launch: `${base} {args}`, resume: `${base} --resume {conversation} {args}` } });
+  const sb = sandbox(t, { claude: { launch: `${base} {args}`, resume: `${base} --resume {agent_session_id} {args}` } });
   for (const key of Object.keys(sb.env)) {
     if (/KEY|TOKEN|SECRET|PASSWORD/.test(key) || key.startsWith('ANTHROPIC_') || key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_USE_')) delete sb.env[key];
   }
@@ -98,10 +98,10 @@ test('CR44 native Claude recovery, failures, approvals, cancellation and denial'
     await submit(prompt);
     await waitFor(() => row()?.state === 'done', 'native completion', 15_000);
   };
-  await waitFor(() => row()?.conversation, 'native binding', 30_000);
+  await waitFor(() => row()?.agentSessionId, 'native binding', 30_000);
   await waitFor(() => pane().includes('❯'), 'native composer', 10_000);
   await send('fixture prompt 0');
-  const id = row()?.conversation;
+  const id = row()?.agentSessionId;
   assert.ok(id);
   killServer(sb);
   assert.equal(ensure(context)[0].outcome, 'resume-requested');
@@ -145,5 +145,5 @@ test('CR44 native Claude recovery, failures, approvals, cancellation and denial'
   assert.equal(existsSync(join(sb.root, 'permission-proof')), false);
   mode = 'success';
   await send('fixture after denial');
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
 });

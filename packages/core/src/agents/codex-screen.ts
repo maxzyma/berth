@@ -4,7 +4,7 @@ export interface CodexScreen {
   /** Best-effort visible prompt excerpt, never a persisted topic or identity. */
   terminalPreview?: string;
   /** Complete native-footer candidate only; callers must not bind from this. */
-  conversationCandidate?: string;
+  agentSessionCandidate?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,5 +46,5 @@ export function codexScreen(viewport: string): CodexScreen | undefined {
   const working = indicator >= 0 && trailing.every(line => /^\s*(?:↳\s*Tip:|⚠)/.test(line));
   const terminalPreview = visiblePrompt(lines.slice(0, composer));
   return { working, ...(terminalPreview ? { terminalPreview } : {}),
-    ...(ids.length === 1 ? { conversationCandidate: ids[0] } : {}) };
+    ...(ids.length === 1 ? { agentSessionCandidate: ids[0] } : {}) };
 }

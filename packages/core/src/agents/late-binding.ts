@@ -2,7 +2,7 @@
 const EVENTS: Readonly<Record<string, readonly string[]>> = {
   claude: ['UserPromptSubmit', 'Stop'],
   codex: ['UserPromptSubmit', 'Stop'],
-  gemini: ['BeforeAgent', 'AfterAgent'],
+  antigravity: ['PreInvocation', 'Stop'],
   opencode: ['session.status', 'session.idle'],
   copilot: ['userPromptSubmitted', 'agentStop'],
   cursor: ['beforeSubmitPrompt', 'stop'],
@@ -15,7 +15,8 @@ export function lateBindingId(agent: string, event: string, payload: Record<stri
   if (['agent_id', 'agentId', 'parent_agent_id', 'parentAgentId', 'parent_session_id',
     'parentSessionId', 'parentID', 'parent_thread_id', 'parentToolCallId', 'parentAgentTaskId',
     'subagent_type', 'agent_role', 'agent_path'].some(key => payload[key] != null && payload[key] !== '')) return undefined;
-  const ids = ['session_id', 'sessionId', 'sessionID', 'conversation_id']
+  // Antigravity sends both; they differ in a subagent, which is not root identity evidence.
+  const ids = ['session_id', 'sessionId', 'sessionID', 'conversation_id', 'rootConversationId', 'conversationId']
     .filter(key => payload[key] !== undefined).map(key => payload[key]);
   const id = ids[0];
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id)

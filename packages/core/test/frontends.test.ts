@@ -98,7 +98,7 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
 test('I3 reattach rebuilds a missing session and prints the attach command', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('r'), '--origin', 'iterm2');
-  sb.cli('stamp', '--session', 'r', 'conversation=r1');
+  sb.cli('stamp', '--session', 'r', 'agentSessionId=r1');
   sb.cli('snapshot');
   const live = sb.cli('iterm2', 'reattach', 'r');
   assert.match(live.stdout.trim(), new RegExp(`tmux -S .*${sb.socket} attach-session -t '?=r'?$`));
@@ -204,7 +204,7 @@ test('C14 a terminal bell marks agents without hooks as waiting; hooked agents a
   assert.equal(sb.cli('hooks', 'install', 'claude').status, 0);
   // Issue the hooked bell synchronously after binding; a timed bell can win the setup race.
   ring('hooked', 'claude', false);
-  assert.equal(sb.cli('stamp', '--session', 'hooked', 'conversation=hooked-id').status, 0, 'explicit binding records the selected profile');
+  assert.equal(sb.cli('stamp', '--session', 'hooked', 'agentSessionId=hooked-id').status, 0, 'explicit binding records the selected profile');
   assert.equal(sb.cli('bell', '--session', 'hooked').status, 0);
   assert.equal(meta('hooked'), '|', 'an agent with hooks keeps its hook-driven state');
 

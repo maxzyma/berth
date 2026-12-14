@@ -70,7 +70,7 @@ test('Codex protocol naming sends thread/name/set after initialization and repor
   assert.equal(await setCodexThreadName(silent.path, 'thread-1', 'x', 200), false);
 });
 
-test('rename gives a bound Codex conversation the new name through its running service only', async (t) => {
+test('rename gives a bound Codex session the new name through its running service only', async (t) => {
   const daemon = await fakeDaemon(t, codexReplies);
   const sb = sandbox(t);
   const home = join(sb.root, 'codex-home');
@@ -80,7 +80,7 @@ test('rename gives a bound Codex conversation the new name through its running s
   const ctx = sb.ctx();
   create(ctx, { agent: 'shell', cwd: sb.root, name: 'before' });
   ctx.tmux.setMeta('before', { agent: 'codex' });
-  stamp(ctx, 'before', { conversation: 'thread-1' });
+  stamp(ctx, 'before', { agentSessionId: 'thread-1' });
   assert.equal(captureProfile('codex', sb.env).environment.CODEX_HOME, home);
   rename(ctx, 'before', '任务乙');
   await waitFor(() => daemon.requests.find((request) => request.method === 'thread/name/set'), 'thread name request');
@@ -89,13 +89,13 @@ test('rename gives a bound Codex conversation the new name through its running s
   const claude = sandbox(t), claudeCtx = claude.ctx();
   create(claudeCtx, { agent: 'shell', cwd: claude.root, name: 'plain' });
   claudeCtx.tmux.setMeta('plain', { agent: 'claude' });
-  stamp(claudeCtx, 'plain', { conversation: 'claude-1' });
+  stamp(claudeCtx, 'plain', { agentSessionId: 'claude-1' });
   const before = daemon.requests.length;
   rename(claudeCtx, 'plain', 'renamed');
   assert.equal(daemon.requests.length, before, 'agents without protocol naming are not contacted');
 });
 
-test('binding a Codex conversation keeps the title the agent generates', async (t) => {
+test('binding a Codex session keeps the title the agent generates', async (t) => {
   const daemon = await fakeDaemon(t, codexReplies);
   const sb = sandbox(t), ctx = sb.ctx();
   const home = join(sb.root, 'codex-home');
@@ -106,7 +106,7 @@ test('binding a Codex conversation keeps the title the agent generates', async (
   const socket = sb.tmux('display-message', '-p', '-t', '=project-2:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=project-2:', '#{pane_id}').trim();
   handleHook('codex', 'SessionStart', JSON.stringify({ session_id: 'thread-9' }), { ...sb.env, CODEX_HOME: home, TMUX: `${socket},1,0`, TMUX_PANE: pane });
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'thread-9');
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'thread-9');
   assert.deepEqual(daemon.requests, [], 'a default folder name never replaces the title Codex generates');
 });
 
@@ -139,7 +139,7 @@ test('a Codex rename made while its service is down is delivered by the next Cod
   const ctx = sb.ctx();
   ctx.tmux.newSession('before', sb.root, 'sleep 3600');
   ctx.tmux.setMeta('before', { agent: 'codex', cwd: sb.root });
-  stamp(ctx, 'before', { conversation: 'thread-5' });
+  stamp(ctx, 'before', { agentSessionId: 'thread-5' });
   rename(ctx, 'before', 'after');
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(ctx.tmux.listSessions()[0].meta.nameSync, 'before', 'still pending without a running service');
@@ -178,7 +178,7 @@ test('command naming is offered only to agents without a terminal-free path, fro
   assert.equal(renameCommand('kimi', '2.5.2', '名'.repeat(201)), undefined, 'longer than the command accepts');
   assert.equal(renameCommand('copilot', '1.0.107', 'job'), '/rename job');
   assert.equal(renameCommand('copilot', '1.0.106', 'job'), undefined);
-  for (const agent of ['claude', 'codex', 'qoder', 'opencode', 'gemini', 'cursor', 'shell']) {
+  for (const agent of ['claude', 'codex', 'qoder', 'opencode', 'antigravity', 'cursor', 'shell']) {
     assert.equal(renameCommand(agent, '99.0.0', 'x'), undefined, `${agent} uses another path or none`);
   }
 });
@@ -198,12 +198,12 @@ test('a confirmed command goes only to the verified agent pane and never while i
   await waitFor(() => existsSync(typed) && readFileSync(typed, 'utf8').includes('/title 新名'), 'line typed into the agent pane');
 });
 
-test('a session Berth created takes the title set in its agent; the later naming holds', (t) => {
+test('a managed session takes the name set in its agent, whoever created it; the later naming holds', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   const dir = sb.makeDir('proj');
   for (const name of ['proj', 'taken', 'theirs']) {
     ctx.tmux.newSession(name, dir, 'sleep 3600');
-    ctx.tmux.setMeta(name, { agent: 'claude', cwd: dir, ...(name === 'theirs' ? {} : { followsTitle: '1' }) });
+    ctx.tmux.setMeta(name, { agent: 'claude', cwd: dir });
   }
   const names = () => ctx.tmux.listSessions().map((s) => s.name).sort();
   const hook = (session: string, event: string, payload: Record<string, unknown>) => {
@@ -216,22 +216,21 @@ test('a session Berth created takes the title set in its agent; the later naming
   hook('proj', 'SessionStart', { session_id: 'c-1', source: 'startup' });
   assert.deepEqual(names(), ['proj', 'taken', 'theirs'], 'no title, no rename');
   hook('theirs', 'UserPromptSubmit', { session_id: 'c-9', prompt: 'hi', session_title: 'renamed inside' });
-  assert.deepEqual(names(), ['proj', 'taken', 'theirs'], 'a session Berth did not create keeps its name');
+  assert.deepEqual(names(), ['proj', 'renamed inside', 'taken'], 'a session Berth did not create follows too');
 
   assert.deepEqual(hook('proj', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'hi', session_title: 'v1.2: taken' }), {});
-  assert.deepEqual(names(), ['taken', 'theirs', 'v1-2- taken'], 'what tmux refuses is replaced');
+  assert.deepEqual(names(), ['renamed inside', 'taken', 'v1-2- taken'], 'what tmux refuses is replaced');
   hook('v1-2- taken', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'hi', session_title: 'taken' });
-  assert.deepEqual(names(), ['taken', 'taken-2', 'theirs'], 'a name in use is numbered');
+  assert.deepEqual(names(), ['renamed inside', 'taken', 'taken-2'], 'a name in use is numbered');
   hook('taken-2', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'again', session_title: 'taken' });
-  assert.deepEqual(names(), ['taken', 'taken-2', 'theirs'], 'a numbered name already follows');
-  assert.equal(ctx.store.newest()?.sessions.some((s) => s.name === 'taken-2' && s.followsTitle), true, 'recovery keeps following');
+  assert.deepEqual(names(), ['renamed inside', 'taken', 'taken-2'], 'a numbered name already follows');
 
   rename(ctx, 'taken-2', 'from-berth');
   assert.deepEqual(hook('from-berth', 'UserPromptSubmit', { session_id: 'c-1', prompt: 'x', session_title: 'set later inside' }), {}, 'the pending rename is dropped');
-  assert.deepEqual(names(), ['set later inside', 'taken', 'theirs']);
+  assert.deepEqual(names(), ['renamed inside', 'set later inside', 'taken']);
 
-  // Binding another conversation needs a verified producer; the live check covers that path.
-  assert.equal(followTitle(ctx, 'set later inside', '', dir), 'proj', 'a conversation without a title returns the default name');
+  // Binding another agent session needs a verified producer; the live check covers that path.
+  assert.equal(followTitle(ctx, 'set later inside', '', dir), 'proj', 'an agent session without a title returns the default name');
 });
 
 test('behind the release switch a row carries the label and an identity that outlasts its name (spec §4.4)', (t) => {
@@ -240,7 +239,7 @@ test('behind the release switch a row carries the label and an identity that out
   const cwd = sb.makeDir('work');
   assert.equal(sb.cli('new', 'claude', '--cwd', cwd).status, 0);
   const id = '0f0e0d0c-0b0a-4908-8706-050403020100';
-  sb.ctx().tmux.setMeta('work', { conversation: id, profile: JSON.stringify({ environment: { HOME: home } }) });
+  sb.ctx().tmux.setMeta('work', { agentSessionId: id, profile: JSON.stringify({ environment: { HOME: home } }) });
   const dir = join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
   const transcript = (...records: object[]) => writeFileSync(join(dir, `${id}.jsonl`), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
@@ -258,6 +257,9 @@ test('behind the release switch a row carries the label and an identity that out
   transcript({ type: 'ai-title', aiTitle: 'Comparing two sorts', sessionId: id }, { type: 'custom-title', customTitle: 'sorting', sessionId: id });
   assert.deepEqual([row(true).label, row(true).labelGenerated], ['sorting', undefined], 'a set title wins');
   assert.deepEqual([row(false).label, row(false).stateKey], ['work', 'work'], 'off: the name, as before');
+  sb.ctx().tmux.setMeta('work', { nameSync: 'before' });
+  assert.equal(row(true).label, 'work', 'a rename the agent has not received yet shows at once');
+  sb.ctx().tmux.setMeta('work', { nameSync: '' });
 
   rename(sb.ctx(), 'work', 'renamed');
   assert.equal(row(true).name, 'renamed', 'the identity outlasts a rename');

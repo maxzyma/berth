@@ -23,7 +23,6 @@ export function activityTimeLines(row: SessionRow, now = Date.now()) {
     const age = elapsed(at, now);
     if (!age) return [];
     const local = new Date(at).toLocaleString(undefined, { timeZoneName: 'short' });
-    return [{ icon: 'history', text: `${label} ${waiting ? 'for ' : ''}${age}${waiting ? '' : ' ago'} · ${local}`,
-      copyValue: at, copyLabel: `${label.toLowerCase()} time` }];
+    return [{ icon: 'history', text: `${label} ${waiting ? 'for ' : ''}${age}${waiting ? '' : ' ago'} · ${local}` }];
   });
 }

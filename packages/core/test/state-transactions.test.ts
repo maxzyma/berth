@@ -13,7 +13,7 @@ import { ensure, relocateRecovery, setRecoveryProfile, setRecoveryOptions } from
 test('CR15 a later nested snapshot cannot resurrect a successful Forget', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   ctx.tmux.newSession('keep', sb.root, 'sleep 3600');
-  ctx.store.write([{ name: 'saved', agent: 'claude', cwd: sb.root, argv: '', conversation: 'exact', origin: 'none', serverStart: 'old-server' }], {});
+  ctx.store.write([{ name: 'saved', agent: 'claude', cwd: sb.root, argv: '', agentSessionId: 'exact', origin: 'none', serverStart: 'old-server' }], {});
   let injected = false;
   const store = new Proxy(ctx.store, { get(target, key) {
     if (key === 'write') return (...args: Parameters<typeof target.write>) => {
@@ -46,7 +46,7 @@ test('CR16 fresh same-name sessions stay unbound and cannot restore a historic I
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'historic.jsonl'), JSON.stringify({ type: 'custom-title', customTitle: 'reuse' }));
   create(ctx, { agent: 'claude', cwd: sb.root, name: 'reuse' });
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
   killServer(sb);
   assert.equal(ensure(ctx)[0].outcome, 'skipped-unbound');
 });
@@ -54,31 +54,31 @@ test('CR16 fresh same-name sessions stay unbound and cannot restore a historic I
 test('CR17 changing agent without a conflict flag clears the old identity atomically', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'claude', cwd: sb.root, name: 'change' });
-  ctx.tmux.setMeta('change', { conversation: 'old-claude', recovery: 'confirmed', state: 'working', topic: 'old', note: 'old', producerPane: '%obsolete' });
+  ctx.tmux.setMeta('change', { agentSessionId: 'old-claude', recovery: 'confirmed', state: 'working', topic: 'old', note: 'old', producerPane: '%obsolete' });
   adopt(ctx, 'change', 'codex');
   const meta = ctx.tmux.listSessions()[0].meta;
   assert.equal(meta.agent, 'codex');
-  for (const key of ['conversation', 'recovery', 'state', 'topic', 'note', 'producerPane'] as const) assert.equal(meta[key], undefined, key);
+  for (const key of ['agentSessionId', 'recovery', 'state', 'topic', 'note', 'producerPane'] as const) assert.equal(meta[key], undefined, key);
   assert.match(meta.argv ?? '', /^codex/);
-  assert.equal(ctx.store.newest()?.sessions[0].conversation, '');
+  assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, '');
 });
 
 test('CR17 public stamp cannot retain another agent identity or obsolete recovery success', async (t) => {
   const { stamp } = await import('../src/registry/sessions.js');
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'claude', cwd: sb.root, name: 'stamp' });
-  stamp(ctx, 'stamp', { conversation: 'old' });
+  stamp(ctx, 'stamp', { agentSessionId: 'old' });
   ctx.tmux.setMeta('stamp', { recovery: 'confirmed' });
   stamp(ctx, 'stamp', { agent: 'codex' });
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
   assert.equal(ctx.tmux.listSessions()[0].meta.recovery, undefined);
-  stamp(ctx, 'stamp', { conversation: 'new' });
+  stamp(ctx, 'stamp', { agentSessionId: 'new' });
   ctx.tmux.setMeta('stamp', { recovery: 'confirmed' });
-  stamp(ctx, 'stamp', { conversation: 'another' });
+  stamp(ctx, 'stamp', { agentSessionId: 'another' });
   assert.equal(ctx.tmux.listSessions()[0].meta.recovery, undefined);
 });
 
-test('CR21 a replacement producer in the same pane cannot inherit the old conversation', async (t) => {
+test('CR21 a replacement producer in the same pane cannot inherit the old agent session', async (t) => {
   const { discover, sessionProducers } = await import('../src/registry/discover.js');
   const { stamp } = await import('../src/registry/sessions.js');
   const { shellQuote } = await import('../src/shell.js');
@@ -89,35 +89,35 @@ test('CR21 a replacement producer in the same pane cannot inherit the old conver
   ctx.tmux.newSession('owned', sb.root, command);
   const first = await waitFor(() => sessionProducers(ctx, 'owned')[0], 'first producer');
   discover(ctx);
-  stamp(ctx, 'owned', { conversation: 'old-id' });
+  stamp(ctx, 'owned', { agentSessionId: 'old-id' });
   ctx.tmux.run(['respawn-pane', '-k', '-t', '=owned:', command]);
   const second = await waitFor(() => { const found = sessionProducers(ctx, 'owned')[0]; return found && found.pid !== first.pid ? found : undefined; }, 'replacement producer');
   assert.equal(second.pane, first.pane);
   discover(ctx);
   assert.match(ctx.tmux.listSessions()[0].meta.bindingIssue ?? '', /producer changed/);
   adopt(ctx, 'owned', 'claude');
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, undefined);
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, undefined);
   assert.equal(ctx.tmux.listSessions()[0].meta.bindingIssue, undefined);
   assert.ok(ctx.tmux.listSessions()[0].meta.producerLifetime);
 });
 
-test('CR22 retry preserves a different live conversation occupying a stopped name', async (t) => {
+test('CR22 retry preserves a different live agent session occupying a stopped name', async (t) => {
   const { retryRecovery } = await import('../src/restore/ensure.js');
   const { stamp } = await import('../src/registry/sessions.js');
   const { captureProfile } = await import('../src/agents/profile.js');
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'claude', name: 'saved', cwd: sb.root });
-  stamp(ctx, 'saved', { conversation: 'original' });
+  stamp(ctx, 'saved', { agentSessionId: 'original' });
   killServer(sb);
   ctx.tmux.newSession('saved', sb.root, 'sleep 3600');
-  ctx.tmux.setMeta('saved', { agent: 'codex', conversation: 'replacement', recovery: 'failed', profile: JSON.stringify(captureProfile('codex', sb.env)) });
+  ctx.tmux.setMeta('saved', { agent: 'codex', agentSessionId: 'replacement', recovery: 'failed', profile: JSON.stringify(captureProfile('codex', sb.env)) });
   const before = ctx.tmux.listSessions()[0];
   assert.equal(retryRecovery(ctx, 'saved').outcome, 'skipped-name-conflict');
   const after = ctx.tmux.listSessions()[0];
   assert.equal(after.serverStart, before.serverStart);
   assert.equal(after.sessionId, before.sessionId);
-  assert.equal(after.meta.conversation, 'replacement');
-  assert.equal(ctx.store.newest()?.sessions[0].conversation, 'original');
+  assert.equal(after.meta.agentSessionId, 'replacement');
+  assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, 'original');
 });
 
 
@@ -142,7 +142,7 @@ for (const action of ['snapshot', 'folder', 'profile', 'options'] as const) {
   test(`CR81 ${action} preserves the latest snapshot when saved output cannot be read`, (t) => {
     const sb = sandbox(t), ctx = sb.ctx();
     const before = ctx.store.write([{ name: 'saved', agent: 'claude', cwd: sb.root,
-      argv: '', conversation: 'exact', origin: 'none', retained: true }], {});
+      argv: '', agentSessionId: 'exact', origin: 'none', retained: true }], {});
     // A directory produces a deterministic read error even when tests run as root.
     mkdirSync(join(before, 'scrollback', 'saved.txt'));
     const run = () => {
@@ -158,7 +158,7 @@ for (const action of ['snapshot', 'folder', 'profile', 'options'] as const) {
     const after = ctx.store.newest()!;
     assert.notEqual(after.dir, before);
     assert.equal(ctx.store.optionalScrollback(after.dir, 'saved'), undefined);
-    assert.equal(after.sessions[0].conversation, 'exact');
+    assert.equal(after.sessions[0].agentSessionId, 'exact');
   });
 }
 

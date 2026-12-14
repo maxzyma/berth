@@ -2,23 +2,23 @@ import { join } from 'node:path';
 import { agentRoot } from './roots.js';
 import { transcriptCursor, transcriptTail } from './transcript-cursor.js';
 
-function headerMatches(header: Record<string, unknown>, conversation: string): boolean {
+function headerMatches(header: Record<string, unknown>, agentSessionId: string): boolean {
   const data = header.data;
   return header.type === 'session.start' && !!data && typeof data === 'object'
-    && 'sessionId' in data && data.sessionId === conversation;
+    && 'sessionId' in data && data.sessionId === agentSessionId;
 }
 
-export function copilotCursor(conversation: string, env: NodeJS.ProcessEnv): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(conversation)) return '';
+export function copilotCursor(agentSessionId: string, env: NodeJS.ProcessEnv): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(agentSessionId)) return '';
   const root = agentRoot('copilot', env);
-  return transcriptCursor(join(root, 'session-state', conversation, 'events.jsonl'), root,
-    (header) => headerMatches(header, conversation));
+  return transcriptCursor(join(root, 'session-state', agentSessionId, 'events.jsonl'), root,
+    (header) => headerMatches(header, agentSessionId));
 }
 
 /** Retry hooks are not terminal: require the native root turn-end and outcome. */
-export function copilotState(value: string | undefined, conversation: string, env: NodeJS.ProcessEnv): '' | 'working' | undefined {
+export function copilotState(value: string | undefined, agentSessionId: string, env: NodeJS.ProcessEnv): '' | 'working' | undefined {
   try {
-    const tail = transcriptTail(value, agentRoot('copilot', env), (header) => headerMatches(header, conversation));
+    const tail = transcriptTail(value, agentRoot('copilot', env), (header) => headerMatches(header, agentSessionId));
     if (!tail) return undefined;
     let turnId: string | undefined;
     let ended = false;
@@ -39,7 +39,7 @@ export function copilotState(value: string | undefined, conversation: string, en
         const id = data.requestId;
         const tool = data.permissionRequest?.toolCallId;
         if (typeof id !== 'string' || !id || typeof tool !== 'string' || !tool
-          || data.ownerSessionId !== conversation || Object.hasOwn(pending, id)) return undefined;
+          || data.ownerSessionId !== agentSessionId || Object.hasOwn(pending, id)) return undefined;
         pending = { ...pending, [id]: tool };
         resumed = false;
       } else if (row.type === 'permission.completed') {

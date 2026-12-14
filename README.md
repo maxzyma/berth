@@ -1,10 +1,10 @@
 # Berth
 
 Discover terminal coding agents, keep their processes running in tmux, and
-manage their sessions from VS Code. Berth can resume a recorded conversation
+manage their sessions from VS Code. Berth can resume a recorded agent session
 after a restart when its identity, profile and launch options have been verified.
 
-![Agent sessions in the Berth sidebar, with an agent terminal beside the source file](docs/assets/sessions-beside-files.png)
+![Sessions running agents in the Berth sidebar, with an agent terminal beside the source file](docs/assets/sessions-beside-files.png)
 
 *Demo workspace; the agent replies are synthetic.*
 
@@ -31,7 +31,7 @@ includes Berth and uses the editor's Node.js runtime; a global Berth install and
 a separate Node.js installation are not required. The standalone CLI requires
 Node.js ≥ 20 and npm for installation. macOS recovery inspection also uses the
 system `/usr/bin/perl` to read launch arguments and process directories.
-`lsof` and `sqlite3` enable optional Codex discovery and conversation lookup;
+`lsof` and `sqlite3` enable optional Codex discovery and agent session lookup;
 **Diagnose Problems** reports when they are missing.
 
 | Where sessions run | Support |
@@ -50,7 +50,7 @@ code --install-extension berthdev.berth   # VS Code Marketplace; the .vsix is al
 ```
 
 The extension carries its own Berth and needs no separate CLI. When you first
-create or run an agent session, it offers to install that agent's hooks and the
+create or run a session running an agent, it offers to install that agent's hooks and the
 tmux hooks; **Diagnose Problems** offers them at any time.
 
 The standalone CLI is optional, for using Berth from other terminals:
@@ -74,7 +74,7 @@ whether to switch them to the extension's Berth.
 After a reboot, VS Code restores sessions explicitly owned by its workspace;
 legacy host-only records remain available for manual opening. iTerm2 reattaches
 its recorded sessions, and `berth ensure` requests recovery from any terminal.
-Agent recovery requires a bound conversation ID and its profile. A resume request is confirmed
+Agent recovery requires a bound agent session ID and its profile. A resume request is confirmed
 only when the agent acknowledges that ID; unavailable confirmation is shown.
 
 Choose **Use Berth Layout** in the first-run prompt or Berth **…** menu for
@@ -84,7 +84,7 @@ its extension automatically, then restores the current workspace after reload. *
 **Switch Layout Profile…** lets you return to another profile. Automatic setup
 currently targets local desktop windows with an open folder or workspace.
 
-In VS Code, **Find a Session** searches names, conversation titles and folders.
+In VS Code, **Find a Session** searches names, agent session names and folders.
 **Diagnose Problems** checks the execution host even before any sessions exist.
 Startup offers setup only when required dependencies are unavailable. Select a
 failed dependency to review an installation through an existing Homebrew, apt-get
@@ -98,7 +98,7 @@ Legacy records without a profile offer **Choose Recovery Profile**, or use
 `berth recovery-profile <session> --root <agent-config-directory>`.
 Legacy saved options and unsupported option syntax require **Review Recovery Options**, or
 `berth recovery-options <session> -- <options>`. Empty options explicitly select
-agent defaults. Missing IDs or executables never silently start a different conversation.
+agent defaults. Missing IDs or executables never silently start a different agent session.
 
 iTerm2 automatic reattachment requires shell integration and an empty ready
 prompt. Busy programs are left running. From a ready shell,
@@ -115,12 +115,12 @@ turn it off under Settings > Appearance > Tabs > Show activity indicator.
 
 | Piece | What it does | Language |
 |---|---|---|
-| **Berth core** | Session registry, launch, conversation binding, snapshot, restore. A library plus the `berth` CLI. Knows nothing about editors. | TypeScript |
-| **Berth for VS Code** | Layout preset, a list of every agent session, new / attach / kill, reopening its own sessions at startup. | TypeScript |
+| **Berth core** | Session registry, launch, agent session binding, snapshot, restore. A library plus the `berth` CLI. Knows nothing about editors. | TypeScript |
+| **Berth for VS Code** | Layout preset, a list of every session running an agent, new / attach / kill, reopening its own sessions at startup. | TypeScript |
 | **Berth for iTerm2** | Optional AutoLaunch reattachment and native tab-state integration. Uses iTerm2 window restoration; no separate session list or layout manager. | Python (generated) |
 
 Frontends only present and reopen sessions. Every decision about sessions —
-what exists, which conversation it holds, which terminal owns it — is made
+what exists, which agent session it holds, which terminal owns it — is made
 in the core. Each host Berth supports gets its
 own frontend, *Berth for <host>*.
 
@@ -173,7 +173,6 @@ BERTH_CLAUDE_LOCAL=1 node --test packages/core/dist/test/live/claude-local.test.
 BERTH_CODEX_LOCAL=1 node --test packages/core/dist/test/live/codex-local.test.js  # native Codex, local model fixture
 BERTH_KIMI_LOCAL=1 node --test packages/core/dist/test/live/kimi-local.test.js  # native Kimi, local model fixture
 BERTH_OPENCODE_LOCAL=1 node --test packages/core/dist/test/live/opencode-local.test.js  # native OpenCode, local model fixture
-BERTH_GEMINI_LOCAL=1 node --test packages/core/dist/test/live/gemini-local.test.js  # native Gemini, local model fixture
 npm run test:vscode   # opt-in: integration tests in a real VS Code window
 npm run test:webview -w berth  # background Chrome: details interaction and layout
 ```

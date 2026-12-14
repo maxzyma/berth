@@ -69,7 +69,7 @@ export function codexRollout(root: string, id: string, file: string): CodexNativ
   let fd: number | undefined;
   try {
     const binding = rolloutBinding(file);
-    if (!binding || binding.conversation !== id || binding.root !== realpathSync(root)) return undefined;
+    if (!binding || binding.agentSessionId !== id || binding.root !== realpathSync(root)) return undefined;
     fd = openSync(file, 'r');
     const before = fstatSync(fd, { bigint: true });
     const size = Number(before.size), start = Math.max(0, size - LIMIT);
@@ -78,7 +78,7 @@ export function codexRollout(root: string, id: string, file: string): CodexNativ
     const text = bytes.subarray(start ? bytes.indexOf(10) + 1 : 0).toString('utf8');
     const events = codexEvents(text.split('\n'), id);
     const verified = rolloutBinding(file, Number(before.ino));
-    if (verified?.conversation !== id || verified.root !== binding.root) return undefined;
+    if (verified?.agentSessionId !== id || verified.root !== binding.root) return undefined;
     const after = fstatSync(fd, { bigint: true });
     if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs) return undefined;
     return { id, root: binding.root, file, ...events,

@@ -77,7 +77,7 @@ test('V11 installed hook commands bind and update an isolated tmux session', asy
     assert.equal(run.status, 0, run.stderr);
   }
   const meta = sb.ctx().tmux.listSessions()[0].meta;
-  assert.equal(meta.conversation, 'test-conversation');
+  assert.equal(meta.agentSessionId, 'test-conversation');
   assert.equal(meta.state, 'done');
 });
 

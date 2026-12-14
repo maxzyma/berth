@@ -62,7 +62,7 @@ test('CR41/CR42 native OpenCode recovery, activity, interruption and failure', {
   t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const sb = sandbox(t, { opencode: { launch: 'opencode {args}', resume: 'opencode --session {conversation} {args}' } });
+  const sb = sandbox(t, { opencode: { launch: 'opencode {args}', resume: 'opencode --session {agent_session_id} {args}' } });
   for (const key of Object.keys(sb.env)) if (/KEY|TOKEN|SECRET|PASSWORD/.test(key)) delete sb.env[key];
   if (process.env.BERTH_OPENCODE_BIN_DIR) sb.env.PATH = `${process.env.BERTH_OPENCODE_BIN_DIR}:${sb.env.PATH}`;
   for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) {
@@ -99,14 +99,14 @@ test('CR41/CR42 native OpenCode recovery, activity, interruption and failure', {
   };
   await waitFor(() => /Ask anything|What do you|Ask a question|Build/.test(pane()), 'native composer', 45_000);
   await send('fixture prompt 0');
-  const id = row()?.conversation;
+  const id = row()?.agentSessionId;
   assert.ok(id);
   killServer(sb);
   assert.equal(ensure(context)[0].outcome, 'resume-requested');
   await waitFor(() => pane().includes('Fixture complete.'), 'restored history', 10_000);
   await send('fixture prompt 1');
   await waitFor(() => row()?.recovery === 'confirmed', 'matching native acknowledgement', 10_000);
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
   responseMode = 'hold';
   await submit('fixture prompt 2');
   await waitFor(() => row()?.state === 'working', 'native working state', 10_000);
@@ -143,5 +143,5 @@ test('CR41/CR42 native OpenCode recovery, activity, interruption and failure', {
   assert.equal(row()?.note ?? '', '');
   responseMode = 'success';
   await send('fixture prompt 8');
-  assert.equal(row()?.conversation, id);
+  assert.equal(row()?.agentSessionId, id);
 });

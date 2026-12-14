@@ -30,5 +30,5 @@ export { writeConfigFile } from './config/write.js';
 
 export { checkEnvironment, executionHostSupported, type EnvironmentReport, type DependencyCheck, type EnvironmentOptions } from './registry/environment.js';
 export { dependencyInstall, type DependencyInstall } from './registry/dependency-install.js';
-export { nameConversation, renameCommand, setCodexThreadName } from './agents/naming.js';
+export { nameAgentSession, renameCommand, setCodexThreadName } from './agents/naming.js';
 export { versionInspector } from './agents/capabilities.js';

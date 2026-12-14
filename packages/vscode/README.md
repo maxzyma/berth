@@ -1,6 +1,6 @@
 # Berth for VS Code
 
-Find terminal coding agents and return to the right conversation inside VS Code.
+Find terminal coding agents and return to the right agent session inside VS Code.
 
 - **Sessions** groups work by folder and shows product identity, attention state
   and verified terminal connections. **Find a Session** searches names, titles
@@ -10,19 +10,19 @@ Find terminal coding agents and return to the right conversation inside VS Code.
 - **Persistence** keeps agents running in tmux when a terminal or editor closes.
   Startup recovery uses the workspace recorded at successful attachment. Legacy
   records stay available for manual opening.
-- **Recovery** requires a bound conversation ID. Berth distinguishes a resume
+- **Recovery** requires a bound agent session ID. Berth distinguishes a resume
   request from a matching agent acknowledgement, failure and no confirmation.
-  Missing IDs or executables do not silently create a new conversation.
+  Missing IDs or executables do not silently create a new agent session.
   **Retry Recovery** and **Choose Recovery Folder** provide explicit next steps.
 - Installation and upgrades preserve your current view and layout. Hook setup and
   the optional layout are available when you choose them; inventory refresh does
-  not prompt you to install hooks. Existing conversation records are completed
+  not prompt you to install hooks. Existing agent session records are completed
   automatically when a verified agent event supplies the missing identity. Updates
   can complete an unchanged legacy Berth Codex hook installation; customized hooks
   are preserved and Codex hook trust remains under your control.
 - **Diagnose Problems** explains missing prerequisites, hooks and recovery limits.
 - **Check Recovery Readiness**, in the right-click menu (also in stopped-session details),
-  explains what prevents that conversation from being recovered and offers
+  explains what prevents that agent session from being recovered and offers
   applicable repairs. Checking never restarts the agent or clears an unverified
   binding. Running sessions keep these recovery risks in details.
   Hook installation uses the bundled runtime, independent of a global CLI PATH.
@@ -41,7 +41,7 @@ acceptance is tracked in the repository's product review; implementation support
 alone is not a verified compatibility claim.
 
 Codex clients using a shared daemon may remain unbound when no verified current
-conversation signal is available. Working activity and a temporary visible-prompt
+agent session signal is available. Working activity and a temporary visible-prompt
 preview can still appear, but do not establish an identity or enable exact recovery.
 Passive discovery does not change Codex configuration or your launch scripts.
 

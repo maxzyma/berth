@@ -26,8 +26,8 @@ writeFileSync(${JSON.stringify(ack)},String(result.status));setInterval(()=>{},1
   else ctx.tmux.newSession('first', sb.root, command);
   await waitFor(() => existsSync(ack), 'first hook');
   assert.equal(readFileSync(ack, 'utf8'), '0');
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'first-exact-id');
-  assert.equal(ctx.store.newest()?.sessions[0].conversation, 'first-exact-id');
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'first-exact-id');
+  assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, 'first-exact-id');
 });
 
 test('CR2 a closure still settling holds recovery, abrupt server loss remains recoverable', async (t) => {
@@ -84,7 +84,7 @@ test('CR4 regular-file cwd is skipped without launching elsewhere', (t) => {
   const ctx = sb.ctx();
   const file = join(sb.root, 'not-a-directory');
   writeFileSync(file, 'x');
-  ctx.store.write([{ name: 'bad', agent: 'shell', cwd: file, argv: '', conversation: '', origin: 'none' }], {});
+  ctx.store.write([{ name: 'bad', agent: 'shell', cwd: file, argv: '', agentSessionId: '', origin: 'none' }], {});
   assert.equal(ensure(ctx)[0].outcome, 'skipped-missing-cwd');
   assert.equal(ctx.tmux.hasSession('bad'), false);
 });
@@ -92,7 +92,7 @@ test('CR4 regular-file cwd is skipped without launching elsewhere', (t) => {
 test('CR5 partial restore cleans its placeholder, continues batch and remains retryable', (t) => {
   const sb = sandbox(t);
   const ctx = sb.ctx();
-  ctx.store.write(['bad', 'good'].map((name) => ({ name, agent: 'shell', cwd: sb.root, argv: '', conversation: '', origin: 'none' })), {});
+  ctx.store.write(['bad', 'good'].map((name) => ({ name, agent: 'shell', cwd: sb.root, argv: '', agentSessionId: '', origin: 'none' })), {});
   const tmux = new Proxy(ctx.tmux, { get(target, key) {
     if (key === 'run') return (args: string[], allowFail?: boolean) => {
       if (args[0] === 'respawn-pane' && args.includes('=bad:')) throw new Error('injected respawn failure');
@@ -131,7 +131,7 @@ test('CR8 newest and retention use numeric suffix order', (t) => {
   const sb = sandbox(t);
   const store = new SnapshotStore(join(sb.root, 'ordered'));
   const now = new Date('2026-11-01T00:00:00.000Z');
-  for (let i = 1; i <= 101; i++) store.write([{ name: `record-${i}`, agent: 'shell', cwd: sb.root, argv: '', conversation: '', origin: 'none' }], {}, now);
+  for (let i = 1; i <= 101; i++) store.write([{ name: `record-${i}`, agent: 'shell', cwd: sb.root, argv: '', agentSessionId: '', origin: 'none' }], {}, now);
   assert.equal(store.newest()?.sessions[0].name, 'record-101');
   store.prune(2);
   assert.deepEqual(store.list().map((dir) => store.read(dir).sessions[0].name), ['record-101', 'record-100']);

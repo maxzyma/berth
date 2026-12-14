@@ -11,7 +11,7 @@ import { withLock } from '../src/restore/lock.js';
 import { processLifetime, processOwnerAlive } from '../src/process-owner.js';
 import { HostRegistration, workspaceIdentity } from '../src/registry/hosts.js';
 import { installHooks, uninstallHooks, hooksInstalled } from '../src/agents/hooks.js';
-import { conversationTitle } from '../src/agents/titles.js';
+import { agentSessionName } from '../src/agents/titles.js';
 import { opencodePlugin } from '../src/agents/hook-files.js';
 import { shellQuote } from '../src/shell.js';
 import { sandbox, killServer, waitFor, CLI } from './helpers.js';
@@ -22,7 +22,7 @@ test('CR9 PID reuse does not retain server, ticket or workspace ownership', (t) 
   assert.equal(processOwnerAlive(process.pid, lifetime.key, Date.now()), true);
   assert.equal(processOwnerAlive(process.pid, 'previous-boot-or-process', Date.now()), false);
   assert.equal(processOwnerAlive(process.pid, undefined, 1), false);
-  ctx.store.write([{ name: 'reused', agent: 'shell', cwd: sb.root, argv: '', conversation: '', origin: 'none', serverStart: `1-${process.pid}` }], {});
+  ctx.store.write([{ name: 'reused', agent: 'shell', cwd: sb.root, argv: '', agentSessionId: '', origin: 'none', serverStart: `1-${process.pid}` }], {});
   assert.equal(ensure(ctx)[0].outcome, 'launched');
   const dir = join(sb.root, 'tickets');
   mkdirSync(join(dir, 'ensure-tickets'), { recursive: true });
@@ -39,7 +39,7 @@ test('CR9 PID reuse does not retain server, ticket or workspace ownership', (t) 
 test('CR10 stopped identity survives explicit and unmanaged name collisions, rename and end', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   sb.cli('new', 'claude', '--cwd', sb.root, '--name', 'saved');
-  sb.cli('stamp', '--session', 'saved', 'conversation=exact-saved');
+  sb.cli('stamp', '--session', 'saved', 'agentSessionId=exact-saved');
   killServer(sb);
   assert.throws(() => create(ctx, { agent: 'shell', cwd: sb.root, name: 'saved' }), /reserved/);
   ctx.tmux.newSession('saved', sb.root, 'sleep 3600');
@@ -49,15 +49,15 @@ test('CR10 stopped identity survives explicit and unmanaged name collisions, ren
   const settled = ctx.store.newest()!.dir;
   inventory(ctx);
   assert.equal(ctx.store.newest()!.dir, settled, 'a reserved name must not ask for a snapshot on every listing');
-  assert.match(list(ctx)[0].bindingIssue ?? '', /stopped conversation/);
-  assert.equal(ctx.store.newest()?.sessions[0].conversation, 'exact-saved');
+  assert.match(list(ctx)[0].bindingIssue ?? '', /stopped agent session/);
+  assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, 'exact-saved');
   assert.equal(ensure(ctx)[0].outcome, 'skipped-name-conflict');
   rename(ctx, 'saved', 'other');
   takeSnapshot(ctx);
-  assert.equal(ctx.store.newest()?.sessions.find((row) => row.name === 'saved')?.conversation, 'exact-saved');
+  assert.equal(ctx.store.newest()?.sessions.find((row) => row.name === 'saved')?.agentSessionId, 'exact-saved');
   ctx.tmux.newSession('saved', sb.root, 'sleep 3600');
   end(ctx, 'saved');
-  assert.equal(ctx.store.newest()?.sessions.find((row) => row.name === 'saved')?.conversation, 'exact-saved');
+  assert.equal(ctx.store.newest()?.sessions.find((row) => row.name === 'saved')?.agentSessionId, 'exact-saved');
   assert.equal(ensure(ctx, { session: 'saved' })[0].outcome, 'resume-requested');
   takeSnapshot(ctx);
   assert.equal(list(ctx).find((row) => row.name === 'saved')?.bindingIssue, undefined, 'explicit recovery transfers the saved identity');
@@ -69,7 +69,7 @@ test('CR11 re-adoption clears every recovery expectation before the next verifie
   writeFileSync(script, `const {spawnSync}=require('node:child_process');const {writeFileSync}=require('node:fs');require('node:readline').createInterface({input:process.stdin}).on('line',id=>{const r=spawnSync(process.execPath,[${JSON.stringify(CLI)},'hook','claude','SessionStart'],{env:{...process.env,...${JSON.stringify(env)}},input:JSON.stringify({session_id:id}),encoding:'utf8'});writeFileSync(${JSON.stringify(ack)},id+':'+r.status);});`);
   ctx.tmux.newSession('bound', sb.root, `${shellQuote(process.execPath)} ${shellQuote(script)}`);
   for (const recovery of ['failed', 'requested', 'unconfirmed']) {
-    ctx.tmux.setMeta('bound', { agent: 'claude', cwd: sb.root, conversation: 'old', bindingIssue: 'conflict', recovery, recoveryAt: '1', recoveryDetail: 'old failure' });
+    ctx.tmux.setMeta('bound', { agent: 'claude', cwd: sb.root, agentSessionId: 'old', bindingIssue: 'conflict', recovery, recoveryAt: '1', recoveryDetail: 'old failure' });
     adopt(ctx, 'bound', 'claude');
     const before = ctx.tmux.listSessions()[0].meta;
     assert.equal(before.recovery, undefined);
@@ -79,7 +79,7 @@ test('CR11 re-adoption clears every recovery expectation before the next verifie
     sb.tmux('send-keys', '-t', '=bound:', '-l', id);
     sb.tmux('send-keys', '-t', '=bound:', 'Enter');
     await waitFor(() => existsSync(ack) && readFileSync(ack, 'utf8') === `${id}:0`, 'verified start');
-    assert.equal(ctx.tmux.listSessions()[0].meta.conversation, id);
+    assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, id);
   }
 });
 
@@ -99,8 +99,8 @@ test('CR12 hook lifecycle and name/title readers share the selected profile', (t
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${id}.jsonl`), JSON.stringify({ type: 'custom-title', customTitle: 'same-name' }));
   }
-  assert.equal(conversationTitle('claude', sb.root, 'correct', env), 'same-name');
-  assert.equal(conversationTitle('claude', sb.root, 'wrong', env), undefined);
+  assert.equal(agentSessionName('claude', sb.root, 'correct', env), 'same-name');
+  assert.equal(agentSessionName('claude', sb.root, 'wrong', env), undefined);
 });
 
 for (const electron of [true, false]) test(`CR13 generated OpenCode hook preserves runtime contract (Electron: ${electron})`, async (t) => {

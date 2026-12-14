@@ -52,7 +52,7 @@ test('CR23 discovery and replay preserve an external settings path with spaces a
 
 test('CR23 legacy replay options require explicit review before any launch', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
-  ctx.store.write([{ name: 'legacy', agent: 'claude', cwd: sb.root, argv: 'claude --settings /tmp/Agent Profiles/config.json', conversation: 'exact', origin: 'none', profile: captureProfile('claude', sb.env) }], {});
+  ctx.store.write([{ name: 'legacy', agent: 'claude', cwd: sb.root, argv: 'claude --settings /tmp/Agent Profiles/config.json', agentSessionId: 'exact', origin: 'none', profile: captureProfile('claude', sb.env) }], {});
   assert.equal(ensure(ctx)[0].outcome, 'skipped-unverified-arguments');
   assert.equal(recoveryOptionsRequired('claude', "claude --settings 'broken"), true);
   assert.equal(ctx.tmux.hasSession('legacy'), false);
@@ -68,7 +68,7 @@ test('CR23 legacy replay options require explicit review before any launch', (t)
   assert.equal(saved.argvVerified, true);
   assert.equal(saved.bindingIssue, undefined);
   assert.deepEqual(keptArgs(getAdapter('claude')!, saved.argv), options);
-  assert.equal(saved.conversation, 'exact');
+  assert.equal(saved.agentSessionId, 'exact');
   assert.equal(sb.cli('recovery-options', 'legacy', '--').status, 0, 'CLI explicitly accepts agent defaults');
   assert.equal(ctx.store.newest()!.sessions[0].argv, 'claude', 'empty options explicitly use defaults');
 });

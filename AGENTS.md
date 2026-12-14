@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Berth discovers terminal coding agents in tmux and presents them in VS Code.
-Conversation recovery requires verified identity, profile and launch options.
+Agent session recovery requires verified identity, profile and launch options.
 
 Hand-maintained; `CLAUDE.md` is a link to this file.
 
@@ -31,9 +31,11 @@ Each is defined in the spec; listed here because it is easy to miss.
 2. Passive discovery does not change agent configuration. Hook installation and
    conservative legacy-hook upgrades follow the explicit boundaries in spec §9.
 3. No directory layout is assumed anywhere — not in code, tests or docs (spec §9).
-4. Use the terms of spec §4 with one meaning each — Berth session, agent
-   conversation, conversation ID, conversation title, binding. "Session" alone
-   means a Berth session; an agent session is a Berth session running an agent.
-5. A session name is an address, not an identity or a label. State is kept by
-   session ID or conversation ID, and rows show the label the core computes
+4. Use the terms of spec §4 with one meaning each — Berth session, Berth
+   session name, Berth session ID, agent session, agent session ID, agent
+   session name, label, binding. "Session" alone means a Berth session; the
+   agent's own session is always an agent session. Earlier spellings
+   (`conversation`) appear only in `packages/core/src/compat/legacy-names.ts`.
+5. A Berth session name is an address, not an identity or a label. State is kept by
+   Berth session ID or agent session ID, and rows show the label the core computes
    (spec §4.4, §9).

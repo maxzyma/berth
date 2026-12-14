@@ -14,11 +14,11 @@ import { join } from 'node:path';
 
 /** What a finding is about, so hosts act on it without parsing its wording. */
 export type FindingCode = 'environment' | 'legacy-snapshots' | 'unknown-agent' | 'agent-version' | 'cwd-missing'
-  | 'binding' | 'recovery' | 'executable-missing' | 'profile-unknown' | 'hooks' | 'hooks-silent' | 'conversation-unbound' | 'tab-status';
+  | 'binding' | 'recovery' | 'executable-missing' | 'profile-unknown' | 'hooks' | 'hooks-silent' | 'agent-session-unbound' | 'tab-status';
 
 /** Findings that restate a `SessionRow` field, so a host showing the row need not repeat them. */
 /** A live session that keeps a stale hook configuration (spec §4.2). */
-const HOOKS_SILENT = 'hooks are not reporting from this session: it is still using hook configuration it loaded earlier. Restart the session, for example by exiting the agent and resuming the conversation, to load the current configuration';
+const HOOKS_SILENT = 'hooks are not reporting from this session: it is still using hook configuration it loaded earlier. Restart the session, for example by exiting the agent and resuming the agent session, to load the current configuration';
 
 /** iTerm2's own Claude Code status utility writes the tab status Berth writes (spec §7.4). */
 const TAB_STATUS = "iTerm2's cc-status hooks also write this profile's iTerm2 tab status, so tabs show whichever wrote last. Remove the cc-status entries from Claude Code's settings.json hooks to keep one writer";
@@ -32,7 +32,7 @@ function writesTabStatus(profile: AgentProfile): boolean {
   }
 }
 
-export const ROW_FINDING_CODES: ReadonlySet<FindingCode> = new Set(['binding', 'hooks', 'hooks-silent', 'profile-unknown', 'conversation-unbound', 'recovery']);
+export const ROW_FINDING_CODES: ReadonlySet<FindingCode> = new Set(['binding', 'hooks', 'hooks-silent', 'profile-unknown', 'agent-session-unbound', 'recovery']);
 
 export interface Finding {
   session?: string;
@@ -97,7 +97,7 @@ export function doctor(ctx: Context, env = ctx.env): Finding[] {
       }
     }
     if (row.hooksSilent) findings.push({ session: row.name, code: 'hooks-silent', problem: HOOKS_SILENT });
-    if (adapter.resume && !row.conversation) findings.push({ session: row.name, code: 'conversation-unbound', problem: 'conversation not bound; automatic recovery is unavailable. Use the agent conversation picker or start a new session explicitly' });
+    if (adapter.resume && !row.agentSessionId) findings.push({ session: row.name, code: 'agent-session-unbound', problem: 'agent session not bound; automatic recovery is unavailable. Use the agent session picker or start a new session explicitly' });
   }
   return findings;
 }

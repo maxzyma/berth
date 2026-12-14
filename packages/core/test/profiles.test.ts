@@ -29,7 +29,7 @@ test('CR18 launch and recovery use the saved profile despite a stale server and 
   assert.equal(first.home, selected);
   assert.equal(first.state, dirname(dirname(ctx.config.stateDir)));
   assert.equal(first.path, ctx.env.PATH);
-  stamp(ctx, 'profile', { conversation: 'exact-profile-id' });
+  stamp(ctx, 'profile', { agentSessionId: 'exact-profile-id' });
   killServer(sb);
   rmSync(output);
   const resumed = { ...createContext({ ...sb.env, CODEX_HOME: other }), config };
@@ -44,22 +44,22 @@ test('CR18 titles and hook status follow each recorded profile, not the editor e
   for (const [root, title] of [[a, 'Profile A'], [b, 'Profile B']]) writeFileSync(join(root, 'session_index.jsonl'), JSON.stringify({ id: 'shared-id', thread_name: title }));
   const pa = captureProfile('codex', { ...sb.env, CODEX_HOME: a });
   const pb = captureProfile('codex', { ...sb.env, CODEX_HOME: b });
-  const title = profiledTitleLookup([{ agent: 'codex', conversation: 'shared-id', profile: pa }, { agent: 'codex', conversation: 'shared-id', profile: pb }], { ...sb.env, CODEX_HOME: b });
+  const title = profiledTitleLookup([{ agent: 'codex', agentSessionId: 'shared-id', profile: pa }, { agent: 'codex', agentSessionId: 'shared-id', profile: pb }], { ...sb.env, CODEX_HOME: b });
   assert.equal(title('codex', sb.root, 'shared-id', pa), 'Profile A');
   assert.equal(title('codex', sb.root, 'shared-id', pb), 'Profile B');
   assert.equal(title('codex', sb.root, 'shared-id'), undefined);
   const ctx = createContext({ ...sb.env, CODEX_HOME: a });
   create(ctx, { agent: 'codex', cwd: sb.root, name: 'a' });
-  stamp(ctx, 'a', { conversation: 'shared-id' });
+  stamp(ctx, 'a', { agentSessionId: 'shared-id' });
   installHooks('codex', CLI, profileEnvironment('codex', pa, sb.env));
   const row = list(createContext({ ...sb.env, CODEX_HOME: b }))[0];
   assert.equal(row.hooks, 'installed');
-  assert.equal(row.conversationTitle, 'Profile A');
+  assert.equal(row.agentSessionName, 'Profile A');
 });
 
 test('CR18 legacy records require explicit profile selection and reject credential fields', (t) => {
   const sb = sandbox(t), ctx = sb.ctx(), root = sb.makeDir('selected');
-  ctx.store.write([{ name: 'legacy', agent: 'codex', cwd: sb.root, argv: '', conversation: 'exact', origin: 'none' }], {});
+  ctx.store.write([{ name: 'legacy', agent: 'codex', cwd: sb.root, argv: '', agentSessionId: 'exact', origin: 'none' }], {});
   assert.equal(ensure(ctx)[0].outcome, 'skipped-unknown-profile');
   assert.equal(ctx.tmux.hasSession('legacy'), false);
   setRecoveryProfile(ctx, 'legacy', root);
@@ -74,7 +74,7 @@ test('CR18 a start hook from another profile cannot confirm a pending recovery',
   const sb = sandbox(t), selected = sb.makeDir('selected'), other = sb.makeDir('other');
   const ctx = createContext({ ...sb.env, CODEX_HOME: selected });
   create(ctx, { agent: 'codex', cwd: sb.root, name: 'pending' });
-  stamp(ctx, 'pending', { conversation: 'expected' });
+  stamp(ctx, 'pending', { agentSessionId: 'expected' });
   ctx.tmux.setMeta('pending', { recovery: 'requested' });
   const socket = sb.tmux('display-message', '-p', '-t', '=pending:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=pending:', '#{pane_id}').trim();
@@ -102,18 +102,11 @@ test('CR31 Kimi profile display and hook location share current and legacy resol
   check(selected.KIMI_CODE_HOME, selected);
 });
 
-test('CR58 Gemini custom home participates in hook paths and saved profile identity', (t) => {
-  const sb = sandbox(t), selected = sb.makeDir('gemini-home'), other = sb.makeDir('other-home');
-  const env = { ...sb.env, GEMINI_CLI_HOME: selected };
-  const profile = captureProfile('gemini', env);
-  assert.equal(profile.environment.GEMINI_CLI_HOME, selected);
-  assert.equal(profileAtRoot('gemini', sb.env, join(selected, '.gemini')).environment.GEMINI_CLI_HOME, selected);
-  assert.throws(() => profileAtRoot('gemini', sb.env, selected), /Choose the .gemini folder/);
-  assert.equal(agentRoot('gemini', env), join(selected, '.gemini'));
-  const file = installHooks('gemini', CLI, env);
-  assert.equal(file, join(selected, '.gemini', 'settings.json'));
-  assert.equal(profileEnvironment('gemini', profile, { ...sb.env, GEMINI_CLI_HOME: other }).GEMINI_CLI_HOME, selected);
-  const defaultProfile = captureProfile('gemini', sb.env);
-  assert.equal(profileEnvironment('gemini', defaultProfile, { GEMINI_CLI_HOME: other }).GEMINI_CLI_HOME, undefined);
-  assert.throws(() => captureProfile('gemini', { ...sb.env, GEMINI_CLI_HOME: 'relative' }), /absolute/);
+test('Antigravity keeps its profile in .gemini under the selected home', (t) => {
+  const sb = sandbox(t), selected = sb.makeDir('other-home');
+  assert.equal(agentRoot('antigravity', sb.env), join(sb.env.HOME!, '.gemini'));
+  assert.equal(installHooks('antigravity', CLI, sb.env), join(sb.env.HOME!, '.gemini', 'config', 'hooks.json'));
+  const profile = profileAtRoot('antigravity', sb.env, join(selected, '.gemini'));
+  assert.equal(agentRoot('antigravity', profileEnvironment('antigravity', profile, sb.env)), join(selected, '.gemini'));
+  assert.throws(() => profileAtRoot('antigravity', sb.env, selected), /Choose the .gemini folder/);
 });

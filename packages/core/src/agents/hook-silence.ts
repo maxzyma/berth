@@ -67,13 +67,13 @@ export function lastClaudePrompts(file: string, count: number): { at: string; to
  * Whether a live Claude Code session's hooks have stopped reporting: its transcript
  * holds a settled prompt the hooks never reported as the subtitle (spec §4.2).
  */
-export function claudeHooksSilent(cwd: string, conversation: string, topic: string, env: NodeJS.ProcessEnv, boundAt = '', now = Date.now()): boolean {
-  if (!/^[a-zA-Z0-9_-]+$/.test(conversation)) return false;
+export function claudeHooksSilent(cwd: string, agentSessionId: string, topic: string, env: NodeJS.ProcessEnv, boundAt = '', now = Date.now()): boolean {
+  if (!/^[a-zA-Z0-9_-]+$/.test(agentSessionId)) return false;
   const root = agentRoot('claude', env);
   for (const encoded of new Set([cwd.replace(/[^A-Za-z0-9]/g, '-'), cwd.replace(/\//g, '-')])) {
-    const file = join(root, 'projects', encoded, `${conversation}.jsonl`);
+    const file = join(root, 'projects', encoded, `${agentSessionId}.jsonl`);
     if (!existsSync(file)) continue;
-    // A prompt from before this session bound the conversation went to an earlier process.
+    // A prompt from before this session bound the agent session went to an earlier process.
     const bound = Date.parse(boundAt) || 0;
     const [latest, previous] = lastClaudePrompts(file, 2).filter((prompt) => Date.parse(prompt.at) > bound);
     if (!latest || latest.topic === topic) return false;

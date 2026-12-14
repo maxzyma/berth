@@ -1,5 +1,5 @@
 import { readProfile } from '../agents/profile.js';
-import { conversationKey, sharedConversationIssue, sharedConversations } from '../registry/shared.js';
+import { agentSessionKey, sharedAgentSessionIssue, sharedAgentSessions } from '../registry/shared.js';
 import { nameCollision } from './identity.js';
 import { watchClosures, closure } from './lifecycle.js';
 import { recoveryStatus } from '../restore/status.js';
@@ -61,29 +61,29 @@ function collectSnapshot(ctx: Context, now: Date, forget: readonly string[], pen
   const serverStart = live[0]?.serverStart;
   const previous = ctx.store.newest();
   const collisions = new Set(live.filter((session) => nameCollision(ctx, session, previous?.sessions ?? [])).map((session) => session.name));
-  const shared = sharedConversations(live);
+  const shared = sharedAgentSessions(live);
   for (const s of live) {
     if (!s.meta.agent || collisions.has(s.name)) continue;
     const cwd = s.meta.cwd ?? s.path;
-    const conversation = s.meta.conversation ?? '';
-    sessions.push({ profile: readProfile(s.meta.agent, s.meta.profile), ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited), ...(s.meta.ownerWorkspace ? { ownerWorkspace: s.meta.ownerWorkspace } : {}), ...(s.meta.followsTitle ? { followsTitle: true } : {}), ...(s.meta.sid ? { sid: s.meta.sid } : {}), name: s.name, cwd, agent: s.meta.agent, argv: s.meta.argv ?? '', argvVerified: s.meta.argvVerified === '1', conversation, origin: s.meta.origin ?? 'none', serverStart: s.serverStart, sessionId: s.sessionId, ...(s.meta.bindingIssue ? { bindingIssue: s.meta.bindingIssue } : {}) });
-    // Only the Berth session that keeps a shared agent conversation recovers it (spec §4.2).
+    const agentSessionId = s.meta.agentSessionId ?? '';
+    sessions.push({ profile: readProfile(s.meta.agent, s.meta.profile), ...recoveryStatus(ctx.tmux, s.name, s.meta, s.exited), ...(s.meta.ownerWorkspace ? { ownerWorkspace: s.meta.ownerWorkspace } : {}), ...(s.meta.sid ? { sid: s.meta.sid } : {}), name: s.name, cwd, agent: s.meta.agent, argv: s.meta.argv ?? '', argvVerified: s.meta.argvVerified === '1', agentSessionId, origin: s.meta.origin ?? 'none', serverStart: s.serverStart, sessionId: s.sessionId, ...(s.meta.bindingIssue ? { bindingIssue: s.meta.bindingIssue } : {}) });
+    // Only the Berth session that keeps a shared agent session recovers it (spec §4.2).
     const share = shared.get(s.name);
     // A record is rewritten from live state; what a newer Berth recorded for this session is kept (spec §5.3).
     const before = previous?.sessions.find((old) => !!old.sessionId && old.serverStart === s.serverStart && old.sessionId === s.sessionId);
     const unknown = Object.fromEntries(Object.entries(before ?? {}).filter(([key]) => !KNOWN_FIELDS.has(key)));
     const saved = { ...unknown, ...sessions[sessions.length - 1] };
-    sessions[sessions.length - 1] = share && share.keeper !== s.name && !saved.bindingIssue ? { ...saved, bindingIssue: sharedConversationIssue(share.keeper) } : saved;
+    sessions[sessions.length - 1] = share && share.keeper !== s.name && !saved.bindingIssue ? { ...saved, bindingIssue: sharedAgentSessionIssue(share.keeper) } : saved;
   }
-  const liveConversations = new Set(live.map((s) => conversationKey(s.meta.agent, s.meta.conversation)).filter(Boolean));
+  const liveAgentSessions = new Set(live.map((s) => agentSessionKey(s.meta.agent, s.meta.agentSessionId)).filter(Boolean));
   const liveNames = new Set(live.filter((s) => !collisions.has(s.name)).map((s) => s.name));
   const pendingNames = new Set(pending.map((session) => session.name));
   const records = [...pending, ...(previous?.sessions ?? []).filter((session) => !pendingNames.has(session.name))];
   for (const old of records) {
     const closed = pendingNames.has(old.name) ? 'none' : closure(ctx, old);
     if (liveNames.has(old.name) || forget.includes(old.name) || closed === 'settled') continue;
-    // A stopped record whose agent conversation runs live elsewhere would start it twice (spec §4.2).
-    if (liveConversations.has(conversationKey(old.agent, old.conversation))) continue;
+    // A stopped record whose agent session runs live elsewhere would start it twice (spec §4.2).
+    if (liveAgentSessions.has(agentSessionKey(old.agent, old.agentSessionId))) continue;
     // Older snapshots do not say which server they saw: keep the old behaviour.
     // A closure still settling keeps its record: a shutdown looks the same until the server outlives it (spec §5.3).
     if (closed !== 'settling' && !pendingNames.has(old.name) && !collisions.has(old.name) && !old.retained && old.recovery !== 'failed' && (!old.serverStart || old.serverStart === serverStart)) continue;

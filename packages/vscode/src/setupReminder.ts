@@ -51,7 +51,7 @@ export class SetupReminder {
     try {
       const names = missing.map(item => item.label).join(', ');
       const choice = await this.host.notify(
-        `Finish Berth setup: ${names}. Hooks let Berth show agent state and resume conversations after a restart.`, SET_UP, NEVER);
+        `Finish Berth setup: ${names}. Hooks let Berth show agent state and resume agent sessions after a restart.`, SET_UP, NEVER);
       if (choice === NEVER) {
         await this.host.decline(missing.map(item => item.key));
         return;
@@ -79,7 +79,7 @@ export class SetupReminder {
       return [{
         key: `agent:${agent}`, label: `${adapter.displayName} hooks`,
         detail: status === 'broken' ? 'Installed but not usable; reinstall them for this extension.'
-          : 'Show working, waiting and done, and resume the exact conversation after a restart.',
+          : 'Show working, waiting and done, and resume the exact agent session after a restart.',
         install: () => this.host.installAgentHooks(agent),
       }];
     });

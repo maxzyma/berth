@@ -21,8 +21,7 @@ test('CR51 capability evidence never treats newer or opaque versions as verified
   assert.match(assessCapability('claude', '2.1.311').detail, /no Berth native acceptance record/);
   for (const version of ['0.162.1', '0.166.0']) assert.match(assessCapability('codex', version).detail, /tested.*macOS/);
   assert.match(assessCapability('codex', '0.162.2').detail, /no Berth native acceptance record/);
-  assert.match(assessCapability('gemini', '0.66.0').detail, /tested.*macOS/);
-  assert.match(assessCapability('gemini', '0.66.1').detail, /no Berth native acceptance record/);
+  assert.match(assessCapability('antigravity', '1.5.27').detail, /no Berth native acceptance record/);
   assert.match(assessCapability('copilot', '1.0.105').detail, /tested.*macOS/);
   assert.match(assessCapability('copilot', '1.0.106').detail, /no Berth native acceptance record/);
 });
@@ -58,7 +57,7 @@ test('CR51 doctor inspects the configured context PATH once and skips custom lau
   const original = sb.ctx(), ctx = { ...original, config: { ...original.config, agents: {} } };
   for (const name of ['one', 'two']) {
     ctx.tmux.newSession(name, sb.root, 'sleep 3600');
-    ctx.tmux.setMeta(name, { agent: 'cursor', cwd: sb.root, conversation: `exact-${name}`, profile: JSON.stringify(captureProfile('cursor', sb.env)) });
+    ctx.tmux.setMeta(name, { agent: 'cursor', cwd: sb.root, agentSessionId: `exact-${name}`, profile: JSON.stringify(captureProfile('cursor', sb.env)) });
   }
   const version = doctor(ctx).find((f) => /configured CLI/.test(f.problem));
   assert.equal(version?.severity, 'warning', JSON.stringify(version));
@@ -95,7 +94,7 @@ test('CR55 doctor distinguishes same-named standard CLIs in different session di
     const cwd = sb.makeDir(`session-${version}`);
     writeFileSync(join(cwd, 'claude'), `#!/bin/sh\nprintf 2.1.${version}\n`, { mode: 0o755 });
     spawnSync(join(cwd, 'claude'), ['--version']); // first run of a new file, as above
-    return { name: `session-${version}`, cwd, agent: 'claude', argv: 'claude', conversation: '', origin: 'none' };
+    return { name: `session-${version}`, cwd, agent: 'claude', argv: 'claude', agentSessionId: '', origin: 'none' };
   });
   ctx.store.write(records, {});
   const configured = { ...ctx, config: { ...ctx.config, agents: {} } };

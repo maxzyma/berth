@@ -131,7 +131,7 @@ export class Controller {
     const previous = new Map(this.rows.map(row => [row.name, row]));
     this.rows = next.map(row => {
       const prior = previous.get(row.name);
-      if (!row.live || !prior?.live || row.agent !== prior.agent || row.conversation !== prior.conversation) return row;
+      if (!row.live || !prior?.live || row.agent !== prior.agent || row.agentSessionId !== prior.agentSessionId) return row;
       return { ...row, state: prior.state, note: prior.note, topic: prior.topic, activityTiming: prior.activityTiming };
     });
     // Full asynchronous inventory supplies branches; never probe Git on this path.
@@ -373,7 +373,7 @@ export class Controller {
     this.moved(from, to);
   }
 
-  /** A session the core renamed to follow its conversation title keeps what this window holds by name (spec §4.2.1). */
+  /** A session the core renamed to follow its agent session name keeps what this window holds by name (spec §4.2.1). */
   private followRenames(next: readonly SessionRow[]): void {
     const names = new Set(next.map((row) => row.name));
     for (const prior of this.rows) {

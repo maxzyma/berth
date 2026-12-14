@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { sandbox } from './helpers.js';
 import { readJsonlTitles } from '../src/agents/jsonl-titles.js';
-import { conversationTitle, titleLookup } from '../src/agents/titles.js';
+import { agentSessionName, titleLookup } from '../src/agents/titles.js';
 
 const title = (value: string) => `${JSON.stringify({ type: 'custom-title', customTitle: value })}\n`;
 
@@ -17,7 +17,7 @@ test('CR46 Claude and Qoder retain the latest rename between former sampling win
     const root = sb.makeDir(agent), dir = sb.makeDir(`${agent}/projects/-workspace-product`);
     writeFileSync(join(dir, 'exact.jsonl'), title('old') + '{}\n'.repeat(30000) + title('new') + '{}\n'.repeat(200000));
     const env = { ...sb.env, [agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'QODER_CONFIG_DIR']: root };
-    assert.equal(conversationTitle(agent, '/workspace/product', 'exact', env), 'new');
+    assert.equal(agentSessionName(agent, '/workspace/product', 'exact', env), 'new');
   }
 });
 
@@ -29,8 +29,8 @@ test('CR46 Codex single and batched lookups find names outside the old index tai
     JSON.stringify({ id: 'other', thread_name: 'other-name' }), '{',
   ].join('\n'));
   const env = { ...sb.env, CODEX_HOME: root };
-  assert.equal(conversationTitle('codex', '/workspace/product', 'exact', env), 'new');
-  const lookup = titleLookup([{ agent: 'codex', conversation: 'exact' }, { agent: 'codex', conversation: 'other' }], env);
+  assert.equal(agentSessionName('codex', '/workspace/product', 'exact', env), 'new');
+  const lookup = titleLookup([{ agent: 'codex', agentSessionId: 'exact' }, { agent: 'codex', agentSessionId: 'other' }], env);
   assert.equal(lookup('codex', '', 'exact'), 'new');
   assert.equal(lookup('codex', '', 'other'), 'other-name');
 });

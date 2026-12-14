@@ -19,8 +19,8 @@ function rollout(root: string, change: Record<string, unknown> = {}) {
 
 test('native header validates exact ID, CLI source and root, without directory recency', t => {
   const sb = sandbox(t), root = sb.makeDir('codex-profile');
-  assert.deepEqual(rolloutBinding(rollout(root)), { conversation: ID, root: realpathSync(root) });
-  assert.deepEqual(rolloutBinding(rollout(root, { source: 'vscode', originator: 'codex-tui' })), { conversation: ID, root: realpathSync(root) });
+  assert.deepEqual(rolloutBinding(rollout(root)), { agentSessionId: ID, root: realpathSync(root) });
+  assert.deepEqual(rolloutBinding(rollout(root, { source: 'vscode', originator: 'codex-tui' })), { agentSessionId: ID, root: realpathSync(root) });
   for (const change of [{ source: 'vscode', originator: 'codex-vscode' }, { id: OTHER }, { source: 'vscode' }, { source: { subagent: 'worker' } }, { parent_thread_id: OTHER }]) {
     assert.equal(rolloutBinding(rollout(root, change)), undefined);
   }
@@ -40,20 +40,20 @@ for (const conflict of [false, true]) test(`first installation observes native w
   writeFileSync(agent, `const fs = require('fs'); const fd = fs.openSync(${JSON.stringify(file)}, 'a'); setInterval(() => fs.fstatSync(fd), 1000);`);
   ctx.tmux.newSession('native', sb.root, `${shellQuote(process.execPath)} ${shellQuote(agent)}`);
   await waitFor(() => sessionProducers(ctx, 'native')[0], 'Codex writer process');
-  if (conflict) ctx.tmux.setMeta('native', { agent: 'codex', conversation: OTHER });
+  if (conflict) ctx.tmux.setMeta('native', { agent: 'codex', agentSessionId: OTHER });
   // Wait for the child to open its rollout before the first optional probe.
   const { spawnSync } = await import('node:child_process');
   const producer = sessionProducers(ctx, 'native')[0];
   await waitFor(() => spawnSync('lsof', ['-p', String(producer.pid), '-Fn'], { encoding: 'utf8' }).stdout.includes(file), 'open rollout');
   sb.cli('ls');
   const row = ctx.tmux.listSessions()[0];
-  assert.equal(row.meta.conversation, conflict ? OTHER : ID);
+  assert.equal(row.meta.agentSessionId, conflict ? OTHER : ID);
   if (!conflict) {
     assert.ok(row.meta.producerLifetime);
     assert.equal(JSON.parse(row.meta.profile!).environment.CODEX_HOME, realpathSync(root));
     assert.equal(row.meta.bindingIssue, undefined);
     sb.cli('ls');
-    assert.equal(ctx.store.newest()?.sessions[0].conversation, ID);
+    assert.equal(ctx.store.newest()?.sessions[0].agentSessionId, ID);
   }
 });
 

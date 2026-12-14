@@ -2,14 +2,6 @@
   "checked_at": "2026-10-31",
   "assets": [
     {
-      "file": "gemini.png",
-      "product": "Gemini CLI",
-      "channel": "official",
-      "source": "https://github.com/google-gemini/gemini-cli/blob/6814e00d6b148c3a1d57244d5d7040f7c541009d/packages/vscode-ide-companion/assets/icon.png",
-      "license": "Apache-2.0",
-      "sha256": "351e9f5b1bf863d738cd7be4ed040a625a1419450ae7fc490143e4042b7c2438"
-    },
-    {
       "file": "kimi.png",
       "product": "Kimi CLI",
       "channel": "official",

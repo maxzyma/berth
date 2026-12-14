@@ -1,7 +1,7 @@
 {
   "name": "@berthdev/berth",
-  "version": "0.5.4",
-  "description": "Discover terminal coding agents in tmux and restore verified conversations after restarts.",
+  "version": "0.6.0",
+  "description": "Discover terminal coding agents in tmux and restore verified agent sessions after restarts.",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",

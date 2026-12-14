@@ -23,7 +23,7 @@ export function readActivityTiming(raw: string | undefined, state: string, now =
   } catch { return undefined; }
 }
 
-/** Called only after validating a live hook's producer and conversation. */
+/** Called only after validating a live hook's producer and agent session. */
 export function hookActivityTiming(raw: string | undefined, previousState: string, state: string,
   newTurn: boolean, now = Date.now()): string {
   if (!['working', 'waiting', 'done'].includes(state)) return '';

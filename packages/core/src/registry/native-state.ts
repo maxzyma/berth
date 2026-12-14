@@ -1,5 +1,4 @@
 import { copilotState } from '../agents/copilot-state.js';
-import { geminiInactive } from '../agents/gemini-state.js';
 import { spawnSync } from 'node:child_process';
 import type { Context } from '../context.js';
 import type { LiveSession } from '../tmux/client.js';
@@ -20,9 +19,9 @@ interface NativeObservation extends NativeCandidate { state?: 'working' | 'waiti
 
 function eligible(session: LiveSession): boolean {
   const m = session.meta;
-  return (m.agent === 'claude' || (['gemini', 'copilot'].includes(m.agent || '') && !!m.nativeTranscript)) && !!m.conversation && !m.bindingIssue
+  return (m.agent === 'claude' || (m.agent === 'copilot' && !!m.nativeTranscript)) && !!m.agentSessionId && !m.bindingIssue
     && !!m.producerPane && !!m.producerLifetime
-    && (m.state === 'working' || m.state === 'waiting' || (m.agent === 'gemini' && m.state === 'done'));
+    && (m.state === 'working' || m.state === 'waiting');
 }
 
 /** Called under the state lock; one least-recently attempted profile per pass. */
@@ -61,10 +60,10 @@ export function prepareNativeState(ctx: Context, claude = true): NativeCandidate
 function nativeActivity(data: unknown, candidate: NativeCandidate): 'idle' | 'waiting' | undefined {
   if (!Array.isArray(data)) return undefined;
   const records = data.filter((row) => row && typeof row === 'object'
-    && (row.pid === candidate.pid || row.sessionId === candidate.session.meta.conversation));
+    && (row.pid === candidate.pid || row.sessionId === candidate.session.meta.agentSessionId));
   if (records.length !== 1) return undefined;
   const row = records[0];
-  return row.pid === candidate.pid && row.sessionId === candidate.session.meta.conversation
+  return row.pid === candidate.pid && row.sessionId === candidate.session.meta.agentSessionId
     && row.kind === 'interactive' && ['idle', 'waiting'].includes(row.status)
     && typeof row.startedAt === 'number' && Number.isFinite(row.startedAt)
     && row.startedAt >= candidate.bornAt && row.startedAt <= Date.now() ? row.status : undefined;
@@ -83,12 +82,10 @@ export function observeNativeState(ctx: Context, candidates: NativeCandidate[]):
   const env = profileEnvironment(agent!, profile, ctx.env);
   if (agent === 'copilot') return candidates.flatMap((candidate): NativeObservation[] => {
     const { session } = candidate;
-    const state = copilotState(session.meta.nativeTranscript, session.meta.conversation!, env);
+    const state = copilotState(session.meta.nativeTranscript, session.meta.agentSessionId!, env);
     if (state === undefined || state === session.meta.state) return [];
     return [{ ...candidate, ...(state === 'working' ? { state } : {}) }];
   });
-  if (agent === 'gemini') return candidates.filter(({ session }) =>
-    geminiInactive(session.meta.nativeTranscript, session.meta.conversation!, env, session.meta.state === 'done'));
   try {
     const result = spawnSync(resolveBinary('claude', env), ['agents', '--json'], {
       env, encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,

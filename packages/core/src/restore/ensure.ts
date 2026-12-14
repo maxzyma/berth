@@ -43,11 +43,11 @@ function prepare(ctx: Context, s: SnapshotSession): RestoreResult | { command: s
   if (s.bindingIssue) return { name: s.name, outcome: 'skipped-binding-conflict', detail: s.bindingIssue };
   if (!usableDirectory(s.cwd)) return { name: s.name, outcome: 'skipped-missing-cwd', detail: s.cwd };
   const adapter = requireAdapter(s.agent);
-  if (s.agent !== 'shell' && !s.conversation) return { name: s.name, outcome: 'skipped-unbound', detail: 'Use the agent native conversation picker, or explicitly start a new session.' };
-  if (s.agent !== 'shell' && !readProfile(s.agent, s.profile)) return { name: s.name, outcome: 'skipped-unknown-profile', detail: 'Choose the agent profile for this saved conversation (Choose Recovery Profile, or berth recovery-profile <session> --root <directory>).' };
+  if (s.agent !== 'shell' && !s.agentSessionId) return { name: s.name, outcome: 'skipped-unbound', detail: 'Use the agent native session picker, or explicitly start a new session.' };
+  if (s.agent !== 'shell' && !readProfile(s.agent, s.profile)) return { name: s.name, outcome: 'skipped-unknown-profile', detail: 'Choose the agent profile for this saved agent session (Choose Recovery Profile, or berth recovery-profile <session> --root <directory>).' };
   if (recoveryOptionsRequired(s.agent, s.argv, s.argvVerified)) return { name: s.name, outcome: 'skipped-unverified-arguments', detail: 'Saved launch options need review. Use Review Recovery Options or berth recovery-options <session> -- <options>.' };
   const input = { adapter, name: s.name, cwd: s.cwd, overrides: ctx.config.agents };
-  const command = s.agent === 'shell' ? launchCommand(input) : resumeCommand({ ...input, conversation: s.conversation, originalArgv: s.argv });
+  const command = s.agent === 'shell' ? launchCommand(input) : resumeCommand({ ...input, agentSessionId: s.agentSessionId, originalArgv: s.argv });
   if (command === undefined) return { name: s.name, outcome: 'skipped-unsupported-resume', detail: 'This agent has no exact-ID resume command.' };
   const [binary] = command ? shellSplit(command) : [''];
   if (binary && !executableOnPath(binary, ctx.env, s.cwd)) return { name: s.name, outcome: 'skipped-missing-binary', detail: `Install ${binary}, then retry.` };
@@ -66,11 +66,11 @@ function rebuild(ctx: Context, s: SnapshotSession): RestoreResult {
     ctx.tmux.setMeta(s.name, {
       profile: profile ? JSON.stringify(profile) : undefined,
       agent: s.agent, cwd: s.cwd, argv: s.argv, argvVerified: s.argvVerified ? '1' : undefined, restoreSource: recordIdentity(s),
-      conversation: s.conversation || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, followsTitle: s.followsTitle ? '1' : undefined, sid: s.sid ?? earlierIdentity(ctx, s) ?? randomUUID(),
+      agentSessionId: s.agentSessionId || undefined, origin: s.origin, ownerWorkspace: s.ownerWorkspace, sid: s.sid ?? earlierIdentity(ctx, s) ?? randomUUID(),
       ...(s.agent === 'shell' ? {} : {
         recovery: adapter.events.start.length ? 'requested' : 'unconfirmed',
         recoveryAt: String(Date.now()),
-        recoveryDetail: adapter.events.start.length ? 'Waiting for the expected conversation.' : 'This agent cannot acknowledge recovery. Inspect the terminal.',
+        recoveryDetail: adapter.events.start.length ? 'Waiting for the expected agent session.' : 'This agent cannot acknowledge recovery. Inspect the terminal.',
       }),
     });
     ctx.tmux.setTitle(s.name);
@@ -142,7 +142,7 @@ export function retryRecovery(ctx: Context, name: string): RestoreResult {
 }
 
 
-/** Relocate one stopped recovery record without changing its conversation identity. */
+/** Relocate one stopped recovery record without changing its agent session identity. */
 export function relocateRecovery(ctx: Context, name: string, cwd: string): void {
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new BerthError('Choose an existing folder.');
   withLock(ctx.config.stateDir, () => {
@@ -156,13 +156,13 @@ export function relocateRecovery(ctx: Context, name: string, cwd: string): void 
 }
 
 
-/** Explicitly choose a stopped conversation's profile; never infer it from the host. */
+/** Explicitly choose a stopped agent session's profile; never infer it from the host. */
 export function setRecoveryProfile(ctx: Context, name: string, root?: string): AgentProfile {
   return withLock(ctx.config.stateDir, () => {
     if (ctx.tmux.hasSession(name)) throw new BerthError('Profile changes require a stopped session. A live agent reports its profile through its start hook.');
     const saved = ctx.store.newest();
     const record = saved?.sessions.find((session) => session.name === name);
-    if (!saved || !record || record.agent === 'shell') throw new BerthError('No saved agent conversation for this session.');
+    if (!saved || !record || record.agent === 'shell') throw new BerthError('No saved agent session for this session.');
     if (root && !usableDirectory(root)) throw new BerthError('Choose an existing accessible agent profile folder.');
     const profile = root ? profileAtRoot(record.agent, ctx.env, root) : captureProfile(record.agent, ctx.env);
     const sessions = saved.sessions.map((session) => session.name === name ? { ...session, profile } : session);
@@ -179,7 +179,7 @@ export function setRecoveryOptions(ctx: Context, name: string, options: readonly
     if (ctx.tmux.hasSession(name)) throw new BerthError('Recovery options require a stopped session.');
     const saved = ctx.store.newest();
     const record = saved?.sessions.find((session) => session.name === name);
-    if (!saved || !record || record.agent === 'shell') throw new BerthError('No saved agent conversation for this session.');
+    if (!saved || !record || record.agent === 'shell') throw new BerthError('No saved agent session for this session.');
     const adapter = requireAdapter(record.agent);
     const argv = [adapter.binary, ...options].map(shellQuote).join(' ');
     if (JSON.stringify(keptArgs(adapter, argv)) !== JSON.stringify(options)) throw new BerthError('Use only supported resume options, without a prompt or -- terminator.');

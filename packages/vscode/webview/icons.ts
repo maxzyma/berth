@@ -3,7 +3,7 @@ const AGENT_MARKS: Readonly<Record<string, { file: string; artwork?: boolean; li
   claude: { file: 'claude.svg' }, codex: { file: 'codex.svg' },
   cursor: { file: 'cursor.svg', artwork: true, light: 'cursor-light.svg' },
   copilot: { file: 'copilot.png', artwork: true },
-  gemini: { file: 'gemini.png', artwork: true }, kimi: { file: 'kimi.png', artwork: true },
+  kimi: { file: 'kimi.png', artwork: true },
   qoder: { file: 'qoder.svg', artwork: true },
   opencode: { file: 'opencode.svg', artwork: true, light: 'opencode-light.svg' },
 };

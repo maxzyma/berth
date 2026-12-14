@@ -28,8 +28,8 @@ test('Codex current composer and running widget provide activity independently o
 });
 
 test('Native footer UUID remains an identity candidate; truncation and body UUIDs never bind', () => {
-  assert.deepEqual(codexScreen(screen(running, `  ${id} · Working`)), { working: true, conversationCandidate: id });
-  assert.equal(codexScreen(screen(id))?.conversationCandidate, undefined);
+  assert.deepEqual(codexScreen(screen(running, `  ${id} · Working`)), { working: true, agentSessionCandidate: id });
+  assert.equal(codexScreen(screen(id))?.agentSessionCandidate, undefined);
   assert.equal(codexScreen(screen(running, `  ${id.slice(0, 29)}...`)), undefined);
   assert.equal(codexScreen(screen(running, `  ${id} · ${id}`)), undefined);
   assert.equal(codexScreen(`\x1b[31m${screen(running)}`), undefined);
@@ -48,7 +48,7 @@ test('Isolated pane observation changes display only and respects hook waits and
   const before = ctx.tmux.listSessions()[0].meta;
   assert.equal(withCodexScreenActivity(ctx, list(ctx))[0].state, 'working');
   assert.deepEqual(ctx.tmux.listSessions()[0].meta, before);
-  assert.equal(withCodexScreenActivity(ctx, list(ctx))[0].conversation, '');
+  assert.equal(withCodexScreenActivity(ctx, list(ctx))[0].agentSessionId, '');
   assert.equal(withCodexScreenActivity(ctx, list(ctx))[0].topic, '');
   assert.equal(withCodexScreenActivity(ctx, list(ctx))[0].terminalPreview, 'Review fixture');
   ctx.tmux.setMeta('screen', { state: 'waiting', note: 'permission' });

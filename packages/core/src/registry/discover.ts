@@ -30,8 +30,8 @@ export interface Proc { pid: number; ppid: number; args: string; native?: boolea
 const argumentCache = new WeakMap<Proc, string[] | undefined>();
 export const ARGUMENTS_UNAVAILABLE = 'Launch arguments could not be verified. Check process access (macOS also requires /usr/bin/perl) before restoring.';
 
-export const BINDING_UNVERIFIED = 'Recovery binding needs verification. No agent process identity was recorded; verified identity evidence must confirm the conversation.';
-export const PRODUCER_CHANGED = 'Agent producer changed. Verify the conversation before restoring.';
+export const BINDING_UNVERIFIED = 'Recovery binding needs verification. No agent process identity was recorded; verified identity evidence must confirm the agent session.';
+export const PRODUCER_CHANGED = 'Agent producer changed. Verify the agent session before restoring.';
 const MAX_DEPTH = 6;
 
 export function processes(): Proc[] {
@@ -152,11 +152,11 @@ function discoverLocked(ctx: Context): string[] {
         && (!s.meta.agent || s.meta.agent === 'codex' || s.meta.agent === 'shell')
         && !found.argvIssue && nativeCandidates.has(s.name)
         && (!s.meta.recovery || s.meta.recovery === 'confirmed')
-        && (!s.meta.conversation || !s.meta.profile || s.meta.bindingIssue === PRODUCER_CHANGED || s.meta.bindingIssue === BINDING_UNVERIFIED)) {
+        && (!s.meta.agentSessionId || !s.meta.profile || s.meta.bindingIssue === PRODUCER_CHANGED || s.meta.bindingIssue === BINDING_UNVERIFIED)) {
         const runtime = codexRuntime(found.pid);
         const binding = runtime && codexProcessBinding(runtime.pid, runtime.lifetime);
         const profile = readProfile('codex', s.meta.profile);
-        if (binding && (!s.meta.conversation || s.meta.conversation === binding.conversation)
+        if (binding && (!s.meta.agentSessionId || s.meta.agentSessionId === binding.agentSessionId)
           && (!profile || profileRoot('codex', profile) === binding.root)
           && (!s.meta.bindingIssue || [PRODUCER_CHANGED, BINDING_UNVERIFIED].includes(s.meta.bindingIssue))) {
           const current = ctx.tmux.listSessions().find(row => row.name === s.name);
@@ -165,7 +165,7 @@ function discoverLocked(ctx: Context): string[] {
             && owners.length === 1 && owners[0].pid === found.pid && owners[0].pane === found.pane
             && processLifetime(found.pid)?.key === lifetime
             && JSON.stringify(codexRuntime(found.pid)) === JSON.stringify(runtime)) {
-            ctx.tmux.setMeta(s.name, { agent: 'codex', conversation: binding.conversation,
+            ctx.tmux.setMeta(s.name, { agent: 'codex', agentSessionId: binding.agentSessionId,
               profile: JSON.stringify(profile ?? captureProfile('codex', { ...ctx.env, CODEX_HOME: binding.root })),
               producerPane: found.pane, producerLifetime: lifetime, bindingIssue: '',
               cwd: s.meta.cwd || found.cwd || s.path, argv: found.argv, argvVerified: '1' });
@@ -201,7 +201,7 @@ function discoverLocked(ctx: Context): string[] {
             ctx.tmux.setMeta(s.name, { bindingIssue: issue });
             stamped.push(s.name);
           }
-        } else if (!s.meta.producerLifetime && s.meta.conversation && (!s.meta.recovery || s.meta.recovery === 'confirmed')) {
+        } else if (!s.meta.producerLifetime && s.meta.agentSessionId && (!s.meta.recovery || s.meta.recovery === 'confirmed')) {
           if (!s.meta.bindingIssue || s.meta.bindingIssue === PRODUCER_CHANGED) {
             ctx.tmux.setMeta(s.name, { bindingIssue: BINDING_UNVERIFIED });
             stamped.push(s.name);

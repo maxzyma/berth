@@ -110,7 +110,7 @@ test('CR37/CR38 native Kimi restores a custom agent and clears interrupted work'
   timeout: 60_000,
 }, async (t) => {
   const { requests, url } = await fixture(t);
-  const sb = sandbox(t, { kimi: { launch: 'kimi {args}', resume: 'kimi --session {conversation} {args}' } });
+  const sb = sandbox(t, { kimi: { launch: 'kimi {args}', resume: 'kimi --session {agent_session_id} {args}' } });
   for (const key of Object.keys(sb.env)) if (/KEY|TOKEN|SECRET|PASSWORD/.test(key)) delete sb.env[key];
   sb.env.KIMI_CODE_HOME = sb.makeDir('kimi-home');
   sb.env.TERM = 'xterm-256color';
@@ -126,14 +126,14 @@ test('CR37/CR38 native Kimi restores a custom agent and clears interrupted work'
   installHooks('kimi', CLI, sb.env);
   const ctx = sb.ctx();
   create(ctx, { agent: 'kimi', name: 'native-kimi', cwd: sb.root, extraArgs: ['--agent-file', agent] });
-  await waitFor(() => Boolean(row(ctx)?.conversation), 'Kimi binding', 10_000);
-  const conversation = row(ctx)!.conversation;
+  await waitFor(() => Boolean(row(ctx)?.agentSessionId), 'Kimi binding', 10_000);
+  const agentSessionId = row(ctx)!.agentSessionId;
   await turn(sb, ctx, requests, 0);
   killServer(sb);
   assert.equal(ensure(ctx)[0].outcome, 'resume-requested');
   await composer(sb);
   await waitFor(() => row(ctx)?.recovery === 'confirmed', 'Kimi recovery acknowledgement', 10_000);
-  assert.equal(row(ctx)?.conversation, conversation);
+  assert.equal(row(ctx)?.agentSessionId, agentSessionId);
   await turn(sb, ctx, requests, 1);
   await turn(sb, ctx, requests, 2, true);
   await turn(sb, ctx, requests, 3);
@@ -141,5 +141,5 @@ test('CR37/CR38 native Kimi restores a custom agent and clears interrupted work'
   await decision(sb, ctx, requests, 5, false);
   await failedTurn(sb, ctx, requests, 6);
   await turn(sb, ctx, requests, 7);
-  assert.equal(row(ctx)?.conversation, conversation);
+  assert.equal(row(ctx)?.agentSessionId, agentSessionId);
 });

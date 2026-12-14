@@ -80,7 +80,6 @@ Checked 2026-10-31. Archive members and hashes are also recorded in
 
 | File | Product identity | Channel | Source | SHA-256 |
 |---|---|---|---|---|
-| `gemini.png` | Gemini CLI | official | [Asset](https://github.com/google-gemini/gemini-cli/blob/6814e00d6b148c3a1d57244d5d7040f7c541009d/packages/vscode-ide-companion/assets/icon.png) | `351e9f5b1bf863d738cd7be4ed040a625a1419450ae7fc490143e4042b7c2438` |
 | `kimi.png` | Kimi CLI | official | [Asset](https://github.com/MoonshotAI/kimi-cli/blob/9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82/web/public/logo.png) | `dbd00e2ad61ea8832ef0b024662a4a8a5d1b66f0599d5d42e1c9688b9d4cfdf6` |
 | `qoder.svg` | Qoder (shared product mark for CLI) | official | [Asset](https://qoder.com/favIcon.svg) | `5e1843cb50c4613855024453e76d5c06d2ca5562efebc12b4fcd80cf9ece1dd0` |
 | `opencode.svg` | OpenCode | official | [Asset](https://github.com/anomalyco/opencode/blob/bf544cd419c5f17535c0d5af929f7ecd41188320/packages/console/app/src/asset/brand/opencode-logo-dark.svg) | `5dd4abb4de60204510edf140bbe74b3580d07ebdda79fdb0081cd45acb53d44b` |

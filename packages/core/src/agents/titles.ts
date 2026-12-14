@@ -5,8 +5,8 @@ import { readJsonlTitles } from './jsonl-titles.js';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-/** Bound metadata only: never select a conversation by directory recency. */
-export function conversationTitle(agent: string, cwd: string, id: string, env = process.env, cacheDir?: string): string | undefined {
+/** Bound metadata only: never select an agent session by directory recency. */
+export function agentSessionName(agent: string, cwd: string, id: string, env = process.env, cacheDir?: string): string | undefined {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) return undefined;
   try {
     if (agent === 'codex') {
@@ -36,9 +36,11 @@ export function conversationTitle(agent: string, cwd: string, id: string, env = 
   return undefined;
 }
 
-/** The title the agent generated itself: a description of the conversation, not a name a person set (spec §4.4). */
+/** The title the agent generated itself: a description of the agent session, not a name a person set (spec §4.4). */
 export function generatedTitle(agent: string, cwd: string, id: string, env = process.env, cacheDir?: string): string | undefined {
-  if (agent !== 'claude' || !/^[a-zA-Z0-9_-]+$/.test(id)) return undefined;
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) return undefined;
+  if (agent === 'antigravity') return antigravityTitle(id, env);
+  if (agent !== 'claude') return undefined;
   try {
     for (const encoded of new Set([cwd.replace(/[^A-Za-z0-9]/g, '-'), cwd.replace(/\//g, '-')])) {
       const file = join(agentRoot(agent, env), 'projects', encoded, `${id}.jsonl`);
@@ -48,9 +50,22 @@ export function generatedTitle(agent: string, cwd: string, id: string, env = pro
   return undefined;
 }
 
+/**
+ * Antigravity CLI's own title column. The preview beside it is the first prompt, which Berth already shows as the topic.
+ * The store follows HOME alone (measured on 1.5.27), which the session's profile records.
+ */
+function antigravityTitle(id: string, env: NodeJS.ProcessEnv): string | undefined {
+  const database = join(agentRoot('antigravity', env), 'antigravity-cli', 'conversation_summaries.db');
+  if (!existsSync(database)) return undefined;
+  try {
+    const result = spawnSync('sqlite3', ['-readonly', database, `SELECT title FROM conversation_summaries WHERE conversation_id='${id}' LIMIT 1;`], { env, encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 });
+    return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
+  } catch { return undefined; }
+}
+
 /** Batch the shared Codex stores once for an inventory refresh. */
-export function titleLookup(records: readonly { agent: string; conversation: string }[], env = process.env, cacheDir?: string): (agent: string, cwd: string, id: string) => string | undefined {
-  const ids = new Set(records.filter((row) => row.agent === 'codex' && /^[a-zA-Z0-9_-]+$/.test(row.conversation)).map((row) => row.conversation));
+export function titleLookup(records: readonly { agent: string; agentSessionId: string }[], env = process.env, cacheDir?: string): (agent: string, cwd: string, id: string) => string | undefined {
+  const ids = new Set(records.filter((row) => row.agent === 'codex' && /^[a-zA-Z0-9_-]+$/.test(row.agentSessionId)).map((row) => row.agentSessionId));
   const titles = new Map<string, string>();
   if (ids.size) {
     const root = agentRoot('codex', env);
@@ -67,12 +82,12 @@ export function titleLookup(records: readonly { agent: string; conversation: str
       }
     } catch { /* Missing, rotating or unreadable optional stores leave titles unknown. */ }
   }
-  return (agent, cwd, id) => agent === 'codex' ? titles.get(id) : conversationTitle(agent, cwd, id, env, cacheDir);
+  return (agent, cwd, id) => agent === 'codex' ? titles.get(id) : agentSessionName(agent, cwd, id, env, cacheDir);
 }
 
 /** Profile-aware batching: a host's environment is not a session's store identity. */
-export function profiledTitleLookup(records: readonly { agent: string; conversation: string; profile?: AgentProfile }[], env = process.env, cacheDir?: string): (agent: string, cwd: string, id: string, profile?: AgentProfile) => string | undefined {
-  const groups = new Map<string, { profile: AgentProfile; agent: string; rows: { agent: string; conversation: string }[] }>();
+export function profiledTitleLookup(records: readonly { agent: string; agentSessionId: string; profile?: AgentProfile }[], env = process.env, cacheDir?: string): (agent: string, cwd: string, id: string, profile?: AgentProfile) => string | undefined {
+  const groups = new Map<string, { profile: AgentProfile; agent: string; rows: { agent: string; agentSessionId: string }[] }>();
   for (const row of records) {
     const profile = readProfile(row.agent, row.profile);
     if (!profile) continue;

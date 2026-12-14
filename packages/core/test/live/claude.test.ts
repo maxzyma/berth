@@ -1,12 +1,12 @@
 /**
  * L1 (opt-in, implementation §5.5): a real Claude Code session survives a
- * server kill and resumes its own conversation.
+ * server kill and resumes its own agent session.
  *
  * Usage is kept minimal: one agent, the smallest model, one short prompt
  * (about one model request); resuming sends nothing. Runs only with
  * BERTH_LIVE=1 and at most once every 6 hours unless BERTH_LIVE_FORCE=1.
  * Hooks are injected with --settings, so ~/.claude/settings.json is not
- * touched; Claude still records the conversation under ~/.claude as usual.
+ * touched; Claude still records the agent session under ~/.claude as usual.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,7 +48,7 @@ async function steady(read: () => string, quietMs: number, timeoutMs = 15_000): 
   }
 }
 
-test('L1 a live Claude session resumes its own conversation after the server dies', { skip: reason, timeout: 300_000 }, async (t) => {
+test('L1 a live Claude session resumes its own agent session after the server dies', { skip: reason, timeout: 300_000 }, async (t) => {
   mkdirSync(join(STAMP, '..'), { recursive: true });
   writeFileSync(STAMP, String(Date.now()));
 
@@ -60,7 +60,7 @@ test('L1 a live Claude session resumes its own conversation after the server die
   );
   const base = `claude --settings ${settings} --model haiku`;
   const sb = sandbox(t, {
-    claude: { launch: `${base} --name {name} {args}`, resume: `${base} --resume {conversation} --name {name} {args}` },
+    claude: { launch: `${base} --name {name} {args}`, resume: `${base} --resume {agent_session_id} --name {name} {args}` },
   });
   // Real login lives under the real HOME; config, state and tmux stay isolated.
   sb.env.HOME = process.env.HOME || homedir();
@@ -73,8 +73,8 @@ test('L1 a live Claude session resumes its own conversation after the server die
   // A new directory asks for trust once. The default choice is "No, exit", and
   // keys sent while the dialog is still mounting are lost when it re-renders,
   // so wait for a steady screen, choose "Yes", and confirm the dialog closed.
-  await waitFor(() => /trust this folder/i.test(pane()) || meta('conversation'), 'trust prompt or session start', 30_000);
-  for (let attempt = 0; attempt < 3 && /trust this folder/i.test(pane()) && !meta('conversation'); attempt++) {
+  await waitFor(() => /trust this folder/i.test(pane()) || meta('agentSessionId'), 'trust prompt or session start', 30_000);
+  for (let attempt = 0; attempt < 3 && /trust this folder/i.test(pane()) && !meta('agentSessionId'); attempt++) {
     await steady(pane, 1_000);
     sb.tmux('send-keys', '-t', '=live:', 'Down');
     await waitFor(() => /❯\s*Yes, I trust/.test(pane()), 'trust choice selected', 5_000);
@@ -84,7 +84,7 @@ test('L1 a live Claude session resumes its own conversation after the server die
     await waitFor(() => !/trust this folder/i.test(pane()), 'trust dialog closed', 5_000).catch(() => undefined);
   }
 
-  const conversation = await waitFor(() => meta('conversation'), 'SessionStart hook', 60_000).catch((error: Error) => {
+  const agentSessionId = await waitFor(() => meta('agentSessionId'), 'SessionStart hook', 60_000).catch((error: Error) => {
     throw new Error(`${error.message}\n--- pane ---\n${pane()}`);
   });
   sb.tmux('send-keys', '-t', '=live:', '-l', 'Reply with just: ok');
@@ -97,6 +97,6 @@ test('L1 a live Claude session resumes its own conversation after the server die
   assert.match(ensured.stdout, /live\tresume-requested/, ensured.stderr);
 
   await waitFor(() => meta('recovery') === 'confirmed', 'matching SessionStart after resume', 60_000);
-  assert.equal(meta('conversation'), conversation, 'resumed into the same conversation');
+  assert.equal(meta('agentSessionId'), agentSessionId, 'resumed into the same agent session');
   killServer(sb);
 });

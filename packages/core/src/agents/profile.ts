@@ -8,7 +8,7 @@ import { agentRoot } from './roots.js';
 /** Only directory selectors belong to recoverable identity; credentials never do. */
 export interface AgentProfile { environment: Record<string, string> }
 const ROOT_KEYS: Record<string, string> = {
-  claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', gemini: 'GEMINI_CLI_HOME', qoder: 'QODER_CONFIG_DIR',
+  claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', qoder: 'QODER_CONFIG_DIR',
   copilot: 'COPILOT_HOME', kimi: 'KIMI_CODE_HOME', opencode: 'XDG_CONFIG_HOME',
 };
 export function profileKeys(agent: string): string[] {
@@ -56,9 +56,9 @@ export function profileRoot(agent: string, profile: AgentProfile): string {
 export function profileAtRoot(agent: string, env: NodeJS.ProcessEnv, root: string): AgentProfile {
   const key = ROOT_KEYS[agent];
   if (agent === 'opencode' && basename(root) !== 'opencode') throw new BerthError('Choose the opencode folder inside its XDG configuration directory.');
-  if (agent === 'gemini' && basename(root) !== '.gemini') throw new BerthError('Choose the .gemini folder inside the Gemini home directory.');
-  if (!key && basename(root) !== `.${agent}`) throw new BerthError(`Choose the .${agent} folder inside the agent home directory.`);
-  return captureProfile(agent, { ...env, [key || 'HOME']: agent === 'opencode' || agent === 'gemini' || !key ? dirname(root) : root });
+  if (agent === 'antigravity' && basename(root) !== '.gemini') throw new BerthError('Choose the .gemini folder inside the home directory.');
+  if (!key && agent !== 'antigravity' && basename(root) !== `.${agent}`) throw new BerthError(`Choose the .${agent} folder inside the agent home directory.`);
+  return captureProfile(agent, { ...env, [key || 'HOME']: agent === 'opencode' || !key ? dirname(root) : root });
 }
 
 

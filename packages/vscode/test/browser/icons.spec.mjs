@@ -17,7 +17,7 @@ for (const theme of ['dark', 'light', 'hc', 'hclight']) {
     await expect(f.getByRole('tree')).toBeVisible();
     await f.locator('body').evaluate(() => window.sendModel(window.iconFixture));
     await showAll(f);
-    const names = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'kimi', 'opencode', 'qoder'];
+    const names = ['claude', 'codex', 'cursor', 'copilot', 'kimi', 'opencode', 'qoder'];
     for (const name of names) {
       const row = f.locator(`[id="s:${name}"]`);
       const icon = row.locator('.icon.agent');
@@ -95,7 +95,7 @@ const functions = {
   'debug-disconnect': 'Detached', 'debug-stop': 'Stopped state', eye: 'Shown here',
   'file-directory': 'Inside workspace', folder: 'Directory path', 'folder-library': 'Outside workspace',
   'folder-opened': 'Choose folder', 'git-branch': 'Git branch', home: 'Workspace folder', history: 'Stopped connection',
-  info: 'Conversation information', 'link-external': 'Other terminal', refresh: 'Refresh sessions',
+  info: 'Agent session information', 'link-external': 'Other terminal', refresh: 'Refresh sessions',
   sync: 'Working', terminal: 'Shell / unknown', warning: 'Missing hooks',
 };
 

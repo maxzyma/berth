@@ -83,7 +83,7 @@ export class EnvironmentSetup {
         ...checks.map(check => ({ label: `${check.ok ? '$(check)' : check.required ? '$(warning)' : '$(info)'} ${check.label}`,
           detail: check.detail, check, action: '' })),
         ...(!options.externalNode ? [{ label: 'Check standalone CLI dependencies…', detail: 'Node.js and npm on this host PATH; optional for the VS Code extension.', action: 'external', check: undefined }] : []),
-        { label: 'Session and hook diagnostics…', detail: 'Inspect existing agents, hooks and conversation recovery.', action: 'sessions', check: undefined },
+        { label: 'Session and hook diagnostics…', detail: 'Inspect existing agents, hooks and agent session recovery.', action: 'sessions', check: undefined },
       ], { title: `Berth Setup — ${this.host()}`, matchOnDetail: true, placeHolder: 'Select a failed check to review its repair' });
       if (choice?.action === 'external') return this.review({ ...options, externalNode: true });
       if (choice?.action === 'sessions') return this.sessionDetails();

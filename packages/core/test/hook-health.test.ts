@@ -53,7 +53,7 @@ test('CR30 partial events and malformed config offer repair and retain other hoo
 test('CR30 broken waiting hooks cannot suppress the bell fallback', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'claude', cwd: sb.root, name: 'bell-health' });
-  stamp(ctx, 'bell-health', { conversation: 'exact' });
+  stamp(ctx, 'bell-health', { agentSessionId: 'exact' });
   const file = installHooks('claude', CLI, sb.env);
   assert.equal(bellRang(ctx, 'bell-health', sb.env), false, 'complete waiting integration owns notifications');
   const full = JSON.parse(readFileSync(file, 'utf8'));
@@ -72,7 +72,7 @@ test('CR32 Codex installation explains native trust without changing it', (t) =>
   const content = readFileSync(result.stdout.trim(), 'utf8');
   assert.doesNotMatch(content, /dangerously-bypass-hook-trust|trustStatus/);
   create(ctx, { agent: 'codex', cwd: sb.root, name: 'codex-trust' });
-  stamp(ctx, 'codex-trust', { conversation: 'exact' });
+  stamp(ctx, 'codex-trust', { agentSessionId: 'exact' });
   const row = list(ctx)[0];
   assert.equal(row.hooks, 'installed', 'file health remains distinct from native trust');
   assert.match(row.hookSetup!, /Codex manages hook trust in \/hooks/);
@@ -82,7 +82,7 @@ test('CR32 Codex installation explains native trust without changing it', (t) =>
 test('CR33 configured Codex waiting hooks retain bell fallback until native trust', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'codex', cwd: sb.root, name: 'codex-bell' });
-  stamp(ctx, 'codex-bell', { conversation: 'exact' });
+  stamp(ctx, 'codex-bell', { agentSessionId: 'exact' });
   const file = installHooks('codex', CLI, sb.env);
   assert.equal(list(ctx)[0].hooks, 'installed');
   assert.equal(bellRang(ctx, 'codex-bell', sb.env), true, 'file presence cannot establish runtime trust');
@@ -110,7 +110,7 @@ test('installed hooks report the runtime and CLI they run, in every format', (t)
 test('CR30 iTerm2 cc-status hooks are reported as a second tab status writer', (t) => {
   const sb = sandbox(t), ctx = sb.ctx();
   create(ctx, { agent: 'claude', cwd: sb.root, name: 'tab-writer' });
-  stamp(ctx, 'tab-writer', { conversation: 'exact' });
+  stamp(ctx, 'tab-writer', { agentSessionId: 'exact' });
   const file = installHooks('claude', CLI, sb.env);
   const tabStatus = () => doctor(ctx, sb.env).filter((finding) => finding.code === 'tab-status');
   assert.equal(tabStatus().length, 0);

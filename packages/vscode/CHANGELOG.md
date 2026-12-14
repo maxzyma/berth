@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0
+
+### Changed names: update scripts and configuration
+
+Berth now calls the agent's own session an *agent session*; it used to say *conversation*. A *session* alone is still a Berth session. Bindings in tmux and in snapshots that an earlier Berth wrote are read and moved to the new names; nothing is written or output under the old ones.
+
+- `berth ls --json` rows carry `agentSessionId` and `agentSessionName` in place of `conversation` and `conversationTitle`.
+- `berth stamp` takes `agentSessionId=…` in place of `conversation=…`.
+- A resume template in `config.toml` uses `{agent_session_id}` in place of `{conversation}`.
+- The `berth doctor` finding `conversation-unbound` is now `agent-session-unbound`.
+
+### Antigravity CLI replaces Gemini CLI
+
+- Berth supports Antigravity CLI (`agy`) and no longer supports Gemini CLI. Gemini CLI sessions and hooks are not converted.
+- `berth hooks install antigravity` writes the hooks and the CLI's `title` command together. Working, waiting for approval and idle come from the state the CLI reports through that command; done comes from its `Stop` hook. A cancelled turn returns to idle. If you already have a `title` command of your own, Berth replaces nothing, installs nothing and says so.
+- Of what the CLI reports, Berth reads the state, the pending approval, the agent session ID and its title, and stores nothing else.
+- This path was published without a run against a real Antigravity CLI; see the release record.
+
+### Side bar
+
+- Actions happen in place. Double-click a row to rename it there. A new session's agent is chosen from a list at its group. A reminder is picked from a submenu: in 30 minutes, 1 hour, 3 hours, or tomorrow at 9:00.
+- Details show the agent session ID on its own line with a copy button, and the readiness findings of that row with their repair action. **Copy Berth Session Name** is in the row menu.
+- The filter shows every match, including rows past **Show more**; Escape clears it.
+
 ## 0.5.4
 
 ### Preview, off by default

@@ -66,6 +66,11 @@ export class SessionsView implements vscode.WebviewViewProvider, vscode.Disposab
     });
   }
 
+  /** Bring keyboard focus into the view, for a field the user opened in it. */
+  focus(): void {
+    this.view?.show(false);
+  }
+
   dismissDetails(): void {
     this.post({ type: 'dismissDetails' });
     this.onMessage({ type: 'detailsVisibility', visible: false });
@@ -104,7 +109,7 @@ export class SessionsView implements vscode.WebviewViewProvider, vscode.Disposab
     this.post(message);
   }
 
-  private post(message: ToView): void {
+  post(message: ToView): void {
     void this.view?.webview.postMessage(message);
   }
 

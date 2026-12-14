@@ -7,7 +7,7 @@ export interface CapabilityAssessment { severity: 'info' | 'warning'; detail: st
 
 /** Evidence refers to a tested release, not the current process or profile. */
 const TESTED: Readonly<Record<string, readonly string[]>> = {
-  claude: ['2.1.310'], codex: ['0.162.1', '0.166.0'], kimi: ['0.31.1'], opencode: ['1.19.5'], gemini: ['0.66.0'], copilot: ['1.0.105'],
+  claude: ['2.1.310'], codex: ['0.162.1', '0.166.0'], kimi: ['0.31.1'], opencode: ['1.19.5'], copilot: ['1.0.105'],
 };
 
 export function assessCapability(agent: string, version: string): CapabilityAssessment {

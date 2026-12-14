@@ -40,7 +40,7 @@ test('C11 (C12.12) hooks install / uninstall are idempotent and keep unrelated h
   assert.equal(sb.cli('hooks', 'install', 'shell').status, 2, 'agents without hook support say so');
 });
 
-test('C5 (C12.6) hook events from inside a pane stamp conversation and state', async (t) => {
+test('C5 (C12.6) hook events from inside a pane stamp agent session and state', async (t) => {
   const sb = sandbox(t);
   sb.cli('new', 'claude', '--cwd', sb.makeDir('h'));
   const socketPath = sb.tmux('display-message', '-p', '-t', '=h:', '#{socket_path}').trim();
@@ -51,7 +51,7 @@ test('C5 (C12.6) hook events from inside a pane stamp conversation and state', a
       input: JSON.stringify(payload),
       encoding: 'utf8',
     });
-  const meta = () => sb.tmux('display-message', '-p', '-t', '=h:', '#{@berth_conversation} #{@berth_state}').trim();
+  const meta = () => sb.tmux('display-message', '-p', '-t', '=h:', '#{@berth_agentSessionId} #{@berth_state}').trim();
 
   assert.equal(hook('SessionStart', { session_id: 'abc' }).status, 0);
   assert.equal(meta(), 'abc');
@@ -96,7 +96,7 @@ writeFileSync(${JSON.stringify(ack)},id+':'+result.status);
     sb.tmux('send-keys', '-t', '=verified:', '-l', id);
     sb.tmux('send-keys', '-t', '=verified:', 'Enter');
     await waitFor(() => existsSync(ack) && readFileSync(ack, 'utf8') === `${id}:0`, 'hook acknowledgement');
-    assert.equal(sb.ctx().tmux.listSessions()[0].meta.conversation, id);
+    assert.equal(sb.ctx().tmux.listSessions()[0].meta.agentSessionId, id);
   }
 });
 
@@ -128,7 +128,7 @@ test('CR40 installed Qoder hooks clear stale approval and error state in tmux', 
     const meta = sb.ctx().tmux.listSessions()[0].meta;
     assert.equal(meta.state ?? '', expected);
     assert.equal(meta.note ?? '', '');
-    assert.equal(meta.conversation, 'qoder_fixture');
+    assert.equal(meta.agentSessionId, 'qoder_fixture');
   }
   hook('UserPromptSubmit', { prompt: 'Next turn' });
   hook('Stop');
@@ -157,32 +157,90 @@ test('CR50 Cursor cancellation and failure keep identity without a false complet
     hook('stop', { status, message: 'old request' });
     assert.equal(value('state'), '');
     assert.equal(value('note'), '');
-    assert.equal(value('conversation'), 'exact-cursor-id');
+    assert.equal(value('agentSessionId'), 'exact-cursor-id');
   }
   hook('beforeSubmitPrompt', { prompt: 'Final task' });
   hook('stop', { status: 'completed' });
   assert.equal(value('state'), 'done');
-  assert.equal(value('conversation'), 'exact-cursor-id');
+  assert.equal(value('agentSessionId'), 'exact-cursor-id');
 });
 
-test('CR60 Gemini model hooks only end an existing permission wait', (t) => {
-  const sb = sandbox(t), ctx = sb.ctx();
-  ctx.tmux.newSession('model-hook', sb.root, 'sleep 3600');
-  const socketPath = sb.tmux('display-message', '-p', '-t', '=model-hook:', '#{socket_path}').trim();
-  const pane = sb.tmux('display-message', '-p', '-t', '=model-hook:', '#{pane_id}').trim();
-  const hook = () => spawnSync(process.execPath, [CLI, 'hook', 'gemini', 'BeforeModel'], {
-    env: { ...sb.env, TMUX: `${socketPath},1,0`, TMUX_PANE: pane }, input: '{}', encoding: 'utf8',
-  });
-  for (const state of ['', 'done', 'working']) {
-    ctx.tmux.setMeta('model-hook', { agent: 'gemini', state, note: 'unchanged' });
-    assert.equal(hook().status, 0);
-    assert.equal(ctx.tmux.listSessions()[0].meta.state || '', state);
-    assert.equal(ctx.tmux.listSessions()[0].meta.note, 'unchanged');
-  }
-  ctx.tmux.setMeta('model-hook', { state: 'waiting', note: 'Allow tool?' });
-  assert.equal(hook().status, 0);
-  assert.equal(ctx.tmux.listSessions()[0].meta.state, 'working');
-  assert.equal(ctx.tmux.listSessions()[0].meta.note, undefined);
+test('Antigravity subagents: neither order of ends reports done before the whole turn has ended', (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.cli('new', 'antigravity', '--cwd', sb.makeDir('agy-state')).status, 0);
+  const target = '=agy-state:';
+  const socket = sb.tmux('display-message', '-p', '-t', target, '#{socket_path}').trim();
+  const pane = sb.tmux('display-message', '-p', '-t', target, '#{pane_id}').trim();
+  const hook = (event: string, conversationId: string, payload: object = {}) => {
+    const result = spawnSync(process.execPath, [CLI, 'hook', 'antigravity', event], {
+      env: { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane },
+      input: JSON.stringify({ conversationId, rootConversationId: 'root', error: '', ...payload }), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const value = (key: string) => sb.tmux('display-message', '-p', '-t', target, `#{@berth_${key}}`).trim();
+  hook('SessionStart', 'root');
+  // Both orders were recorded on 1.5.27. First: the subagent ends while the root is mid-request.
+  hook('PreInvocation', 'root');
+  hook('SessionStart', 'child');
+  hook('PreInvocation', 'child');
+  hook('Stop', 'child', { fullyIdle: true });
+  assert.equal(value('state'), 'working');
+  hook('Stop', 'root', { fullyIdle: true });
+  assert.equal(value('state'), 'done');
+  // Second: the root stops to wait, is called again, stops again, and the subagent ends last.
+  hook('PreInvocation', 'root');
+  hook('PreInvocation', 'child');
+  hook('Stop', 'root', { fullyIdle: false });
+  assert.equal(value('state'), 'working');
+  hook('PreInvocation', 'root');
+  hook('Stop', 'root', { fullyIdle: false });
+  assert.equal(value('state'), 'working');
+  hook('Stop', 'child', { fullyIdle: true });
+  assert.equal(value('state'), 'done');
+  assert.equal(value('agentSessionId'), 'root');
+  assert.equal(value('awaitingSubagents'), '');
+});
+
+test('Antigravity state follows its own snapshot: approval waits, a cancelled turn goes idle, done stays done', (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.cli('new', 'antigravity', '--cwd', sb.makeDir('agy-feed')).status, 0);
+  const target = '=agy-feed:';
+  const socket = sb.tmux('display-message', '-p', '-t', target, '#{socket_path}').trim();
+  const pane = sb.tmux('display-message', '-p', '-t', target, '#{pane_id}').trim();
+  const send = (event: string, payload: object) => {
+    const result = spawnSync(process.execPath, [CLI, 'hook', 'antigravity', event], {
+      env: { ...sb.env, TMUX: `${socket},1,0`, TMUX_PANE: pane }, input: JSON.stringify(payload), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const hook = (event: string) => send(event, { conversationId: 'root', rootConversationId: 'root', fullyIdle: true, error: '' });
+  const status = (agent_state: string, more: object = {}) => send('Status', { agent_state, conversation_id: 'root', session_id: 'root', email: 'someone@example.com', ...more });
+  const value = (key: string) => sb.tmux('display-message', '-p', '-t', target, `#{@berth_${key}}`).trim();
+  hook('SessionStart');
+  hook('PreInvocation');
+  assert.equal(status('tool_use', { tool_confirmation_pending: true }), '');
+  assert.equal(value('state'), 'waiting');
+  status('working');
+  assert.equal(value('state'), 'working');
+  // Escape sends no hook; the snapshot goes idle.
+  status('idle');
+  assert.equal(value('state'), '');
+  // A completed turn is done whichever arrives first, and a late snapshot does not undo it.
+  hook('PreInvocation');
+  status('idle');
+  hook('Stop');
+  assert.equal(value('state'), 'done');
+  status('working');
+  status('idle');
+  assert.equal(value('state'), 'done');
+  // Another conversation's snapshot is not this session's; the command prints only the title.
+  hook('PreInvocation');
+  status('idle', { conversation_id: 'other', session_id: 'other' });
+  assert.equal(value('state'), 'working');
+  assert.equal(status('working', { conversation_title: 'Repair saved search' }), 'Repair saved search');
+  assert.doesNotMatch(sb.tmux('show-options', '-t', target), /example\.com/);
 });
 
 test('a nested agent run inside the producer cannot rebind it; the producer\'s own native child can', async (t) => {
@@ -221,9 +279,9 @@ writeFileSync(${JSON.stringify(ack)},line+':'+r.status);
     sb.tmux('send-keys', '-t', '=nested:', 'Enter');
     await waitFor(() => existsSync(ack) && readFileSync(ack, 'utf8') === `${line}:0`, `ack ${line}`);
   };
-  const conversation = () => sb.ctx().tmux.listSessions()[0].meta.conversation;
+  const agentSessionId = () => sb.ctx().tmux.listSessions()[0].meta.agentSessionId;
   await send('direct main-id');
-  assert.equal(conversation(), 'main-id', 'the producer\'s own child process binds');
+  assert.equal(agentSessionId(), 'main-id', 'the producer\'s own child process binds');
   await send('shell nested-id');
-  assert.equal(conversation(), 'main-id', 'a nested run behind a shell does not rebind the producer');
+  assert.equal(agentSessionId(), 'main-id', 'a nested run behind a shell does not rebind the producer');
 });

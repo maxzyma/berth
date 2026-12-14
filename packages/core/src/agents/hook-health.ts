@@ -2,7 +2,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:
 import { isAbsolute } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { shellQuote, shellSplit } from '../shell.js';
-import { hookFormat, MARKER, opencodePlugin } from './hook-files.js';
+import { hookFormat, MARKER, opencodePlugin, titleCommandFile } from './hook-files.js';
 import type { Adapter } from './registry.js';
 
 type RecordValue = Record<string, unknown>;
@@ -43,9 +43,12 @@ function validCommand(value: unknown, agent: string, event: string): boolean {
 function jsonComplete(text: string, adapter: Adapter, events: string[]): boolean {
   const data = record(JSON.parse(text));
   if (data.disableAllHooks === true) return false;
-  const flat = adapter.hookTarget === 'cursor-hooks' || adapter.hookTarget === 'copilot-hooks';
-  if (flat && data.version !== 1) return false;
-  const hooks = record(data.hooks);
+  // Antigravity keeps each owner's events under a name; Berth's is `berth`.
+  const named = adapter.hookTarget === 'antigravity-hooks';
+  const flat = named || adapter.hookTarget === 'cursor-hooks' || adapter.hookTarget === 'copilot-hooks';
+  if (flat && !named && data.version !== 1) return false;
+  if (named && record(data.berth).enabled === false) return false;
+  const hooks = record(named ? data.berth : data.hooks);
   return events.every((event) => {
     const groups = hooks[event];
     if (!Array.isArray(groups)) return false;
@@ -86,7 +89,8 @@ function hookCommands(text: string, adapter: Adapter): unknown[] {
     const hooks = parseToml(text).hooks;
     return Array.isArray(hooks) ? hooks.map((value) => record(value).command) : [];
   }
-  const hooks = record(record(JSON.parse(text)).hooks);
+  const data = record(JSON.parse(text));
+  const hooks = record(adapter.hookTarget === 'antigravity-hooks' ? data.berth : data.hooks);
   return Object.values(hooks).flatMap((groups) => (Array.isArray(groups) ? groups : []).flatMap((value) => {
     const group = record(value);
     return Array.isArray(group.hooks) ? group.hooks.map((entry) => record(entry).command) : [group.command];
@@ -113,6 +117,13 @@ export function inspectHookTarget(adapter: Adapter, env: NodeJS.ProcessEnv): Hoo
   } catch { return undefined; }
 }
 
+/** An agent that reports its own state needs that command too; hooks alone leave waiting and cancellation unseen. */
+function snapshotComplete(adapter: Adapter, hooksFile: string): boolean {
+  if (!adapter.snapshot) return true;
+  const title = record(record(JSON.parse(readFileSync(titleCommandFile(hooksFile), 'utf8'))).title);
+  return validCommand(title.command, adapter.id, adapter.snapshot.event);
+}
+
 /** Configuration health only; agent version and runtime delivery need separate evidence. */
 export function inspectHooks(adapter: Adapter, env: NodeJS.ProcessEnv): FileHookHealth {
   if (!adapter.hookTarget) return 'missing';
@@ -125,6 +136,6 @@ export function inspectHooks(adapter: Adapter, env: NodeJS.ProcessEnv): FileHook
     const complete = adapter.hookTarget === 'opencode-plugin' ? pluginComplete(text, events)
       : adapter.hookTarget === 'kimi-config' ? tomlComplete(text, adapter, events)
         : jsonComplete(text, adapter, events);
-    return complete ? 'installed' : 'broken';
+    return complete && snapshotComplete(adapter, file) ? 'installed' : 'broken';
   } catch { return 'broken'; }
 }

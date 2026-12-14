@@ -5,15 +5,15 @@ editing the repo are in `.claude/rules/`, not here.
 
 ## 1. Problem
 
-Terminal-based coding agents (Claude Code, Codex CLI, Gemini CLI, …) are long
+Terminal-based coding agents (Claude Code, Codex CLI, Antigravity CLI, …) are long
 running, and people run many at once across projects. Three things break:
 
 1. **Losing the process.** Closing an editor terminal, quitting the editor, or
    rebooting kills the agent. tmux keeps the process alive across editor
    restarts, but not across a reboot.
-2. **Losing the conversation.** After a reboot the session must be relaunched
-   and resumed into *its* conversation. `--continue` picks the newest
-   conversation in a directory, which is wrong when one directory holds many
+2. **Losing the agent session.** After a reboot the session must be relaunched
+   and resumed into *its* agent session. `--continue` picks the newest
+   agent session in a directory, which is wrong when one directory holds many
    concurrent sessions.
 3. **Losing the place.** Sessions are spread over terminals (VS Code, iTerm2).
    After a restart each should come back where it was opened, and only there.
@@ -29,8 +29,8 @@ Berth targets people who already work across editor terminals and iTerm2 and
 want those hosts to remain their session entry points. Persistence alone is
 not a unique reason to choose it: tmux provides live process persistence,
 [cmux supports local tmux and agent restore](https://github.com/manaflow-ai/cmux/blob/main/docs/local-tmux.md),
-and [Orca resumes recorded agent conversations by ID](https://orca.dev/docs/agents/session-history).
-Berth must earn its place through discovery, exact conversation binding and
+and [Orca resumes recorded agent sessions by ID](https://orca.dev/docs/agents/session-history).
+Berth must earn its place through discovery, exact agent session binding and
 host-specific reopening within the user's existing tools.
 
 ## 2. Goals
@@ -46,7 +46,7 @@ apply them:
    configured belong to the user; Berth observes, and writes only on an explicit
    request (§2.1, §9).
 3. Unknown stays unknown. Berth would sooner not recover a session than put the
-   user into the wrong conversation (§4.2, §5.4).
+   user into the wrong agent session (§4.2, §5.4).
 4. Berth is restrained and must earn its place: it does not rebuild what another
    tool already does well, and is judged by how well a few things work (§2.2).
 
@@ -54,7 +54,7 @@ Every feature proposal, review and implementation is checked against these
 positions. One that conflicts with a position does not proceed until the
 maintainer decides and this section is revised.
 
-Berth brings agent sessions into the hosts people already work in instead of
+Berth brings sessions running agents into the hosts people already work in instead of
 replacing them. Each host gets a frontend named *Berth for <host>*; all of
 them sit on one core. Each host is supported for its own reason:
 
@@ -62,7 +62,7 @@ them sit on one core. Each host is supported for its own reason:
   diff, language servers, remote workspaces, settings sync.
 - **iTerm2** — a lighter host for agent work without an editor window. iTerm2
   already restores its windows, tabs and split panes; Berth makes each
-  restored pane return to the agent session it showed (§7).
+  restored pane return to the session it showed (§7).
 
 Across hosts, one set of live sessions is shared: a session attached in one
 host can also be attached in the other. Reopening follows the recorded workspace
@@ -74,18 +74,18 @@ A feature counts as a Berth difference only if it relies on the host: if an
 agent terminal app running beside an editor can do it equally well, it is not
 a reason for Berth to exist.
 
-- G1. List every agent session on the machine in one place, including ones
+- G1. List every session running an agent on the machine in one place, including ones
   Berth did not start.
-- G2. Start a new agent session in one action, with a launch command the user
+- G2. Start a new session running an agent in one action, with a launch command the user
   can replace.
-- G3. Bind each session to its conversation by an exact key, not a guess.
+- G3. Bind each session to its agent session by an exact key, not a guess.
 - G4. Snapshot sessions so a reboot loses nothing that can be rebuilt.
-- G5. Reopen each session, resumed into its conversation, in the terminal that
+- G5. Reopen each session, resumed into its agent session, in the terminal that
   owns it.
 - G6. Ship a VS Code layout that puts the session list first.
 - G7. Depend on no directory layout, workspace structure, or private script.
 - G8. Support every agent CLI in the baseline set (§8) from the first
-  release: launch, conversation binding and resume for each. Adapter fixtures
+  release: launch, agent session binding and resume for each. Adapter fixtures
   establish command construction, not live compatibility. User-facing support
   claims must distinguish implemented adapters from agents whose binding and
   resume have been verified against the stated CLI version (§8).
@@ -94,7 +94,7 @@ a reason for Berth to exist.
 
 The terminal executes the user's chosen command or custom script. The launcher
 owns how the agent starts, which agent runs, its configuration and whether to
-create or resume a conversation. Berth observes the resulting processes and tmux
+create or resume an agent session. Berth observes the resulting processes and tmux
 connections, verifies identity and then manages the discovered session.
 This is a required architectural boundary for existing and future features.
 
@@ -106,7 +106,7 @@ This is a required architectural boundary for existing and future features.
   same identity and management rules as sessions opened through its UI.
 - Built-in launch templates remain an optional convenience. They must not
   supersede configured terminal launchers or become a prerequisite for management.
-- Hooks and native evidence may improve conversation binding and activity
+- Hooks and native evidence may improve agent session binding and activity
   reporting. Missing evidence means those particular facts are unknown; it must
   not turn launcher cooperation into a prerequisite or justify a guessed identity.
 - CLI, MCP, plugins and future integrations must preserve this boundary. Queries
@@ -125,7 +125,7 @@ frontend creation and extension proposals must be reviewed against this section.
 verified identity and lifecycle. Everything else comes from what the user
 already runs. tmux keeps processes alive, lets several terminals attach to one
 session, and carries session metadata, hooks and titles. Each agent CLI owns
-its conversations, resume and hook events. The editor and its extensions show
+its agent sessions, resume and hook events. The editor and its extensions show
 files, diffs, terminals, browsers, search pickers, notifications and Profiles.
 iTerm2 restores its windows and panes. An agent workspace needs a session list
 and a panel that can show any kind of content next to it; a mature editor
@@ -169,22 +169,36 @@ uses the same avatar as GitHub so supporters can recognize its owner.
 ## 4. Concepts
 
 These terms are used with one meaning throughout this spec, the code and
-user-facing text. "Session" alone always means a Berth session; an agent's own
-session is always called an agent conversation.
+user-facing text. tmux and the agents each call their own thing a session, so
+a prefix says whose it is. "Session" alone always means a Berth session.
 
 | Term | Meaning |
 |---|---|
-| **Berth session** | One tmux session. Its name is the tmux session name, the same name in lists, rename and restore; Berth keys everything by it. |
+| **Berth session** | One tmux session. |
+| **Berth session name** | The tmux session name: how tmux, the command line and launchers address a Berth session. It is an address, not what the work is called (§4.4). |
+| **Berth session ID** | The ID the core gives a managed session. Kept state is recorded under it (§4.4). |
 | **Managed session** | A Berth session carrying Berth metadata (below). Created by `berth new`, adopted with `berth adopt`, or discovered running an agent (§4.3). |
 | **Unmanaged session** | Any other tmux session. Listed, attachable, never snapshotted or restored. |
-| **Agent** | The CLI running in the Berth session: an adapter id (`claude`, `codex`, `gemini`, …) or `shell`. |
-| **Agent session** | A Berth session whose agent is not `shell`, as in *New Agent Session*. It is never the agent's own conversation, which is an agent conversation. |
-| **Agent conversation** | The agent's own conversation, which the agent may call a session or thread. Identified by its conversation ID. |
-| **Conversation ID** | The agent's own id for an agent conversation, used to resume it. |
-| **Conversation title** | The name the agent shows for an agent conversation. Display only; it may differ from the Berth session name (§4.2.1). |
-| **Binding** | Which agent conversation a Berth session runs, recorded as its conversation ID. A Berth session is bound to at most one agent conversation at a time and may be rebound, for example when the user resumes another conversation inside the agent. An agent conversation belongs to at most one Berth session (§4.2). |
+| **Agent** | The CLI running in the Berth session: an adapter id (`claude`, `codex`, `antigravity`, …) or `shell`. |
+| **Agent session** | What the agent itself calls a session: the history a user starts in the agent and can resume. Histories of subagents belong to the agent session that started them and are not agent sessions. A Berth session whose agent is not `shell` is a session running an agent, as in *New Agent Session*. |
+| **Agent session ID** | The agent's own ID for an agent session, used to resume it. |
+| **Agent session name** | The name the agent shows for an agent session. A person sets it, or the agent generates one; only a name a person set counts as a name (§4.2.1). |
+| **Label** | What Berth shows for a session, computed by the core from the two names (§4.4). |
+| **Binding** | Which agent session a Berth session runs, recorded as its agent session ID. A Berth session is bound to at most one agent session at a time and may be rebound, for example when the user resumes another agent session inside the agent. An agent session belongs to at most one Berth session (§4.2). |
 | **Origin** | The frontend that owns reopening the session: `vscode`, `iterm2`, or `none`. |
 | **Snapshot** | A dated record of all managed sessions, enough to rebuild them. |
+
+The agents' own words, checked on 2026-12-10. The last column is the field name in tmux
+options and snapshots (see *Earlier names* below).
+
+| Berth | tmux | Claude Code 2.1.337 | Codex 0.174.0 | Antigravity CLI 1.5.27 | Stored as |
+|---|---|---|---|---|---|
+| Berth session | session | — | — | — | — |
+| Berth session name | session name | — | — | — | `name` |
+| Berth session ID | — | — | — | — | `sid` |
+| Agent session | — | session | session; its histories are threads | conversation | — |
+| Agent session ID | — | `session_id` | `SESSION_ID`; equal to the thread ID of the thread the user started | `rootConversationId`; a subagent's conversation carries its own `conversationId` | `agentSessionId` |
+| Agent session name | pane title, written by the agent | display name (`--name`, `/rename`) | session name | conversation title, generated; a person cannot set it | — |
 
 Metadata lives on the tmux session as user options, so it travels with the
 session and any tool can read it:
@@ -195,18 +209,34 @@ session and any tool can read it:
 | `@berth_cwd` | working directory at launch |
 | `@berth_argv` | Berth launch command or shell-quoted OS argument vector; control characters use the `berth-json:` JSON string encoding |
 | `@berth_argvVerified` | `1` when arguments come from launch, exact process capture or explicit review |
-| `@berth_conversation` | conversation ID of the binding, or empty if not yet known |
-| `@berth_boundAt` | when the binding last changed to its current conversation ID; decides which Berth session keeps a shared agent conversation (§4.2) |
+| `@berth_agentSessionId` | agent session ID of the binding, or empty if not yet known |
+| `@berth_boundAt` | when the binding last changed to its current agent session ID; decides which Berth session keeps a shared agent session (§4.2) |
 | `@berth_origin` | `vscode` / `iterm2` / `none` |
 | `@berth_state` | `working` / `waiting` (needs the user) / `done` / empty when inactive or unknown; written by hooks and verified native observations |
 | `@berth_stateRevision` | opaque revision advanced on every activity write |
 | `@berth_activityTiming` | live-only JSON: current state, optional turn start and state-event time; never restored |
 | `@berth_messageAt` | time of the last recorded prompt, reply or request; orders the session list (§6) |
 | `@berth_nativeCheckedAt` | last native observation attempt; scheduling only, never restored |
-| `@berth_nativeTranscript` | Gemini request cursor: canonical path, file identity, byte offset, prefix fingerprint and capture time; live-only |
+| `@berth_nativeTranscript` | Copilot's native transcript cursor, recorded when a turn starts; live-only |
+| `@berth_awaitingSubagents` | Antigravity's root conversation stopped while its subagents run (§4.3); live-only, never restored |
 | `@berth_nativeCodexSelection` | verified native footer ID, profile root and rollout revision; live-only, never restored |
 | `@berth_note` | latest notification text from the agent, shown in session lists |
 | `@berth_topic` | first line with a letter or digit of the user's latest prompt, from a hook or the verified native Codex rollout; the session's subtitle |
+
+**Earlier names.** Before these terms the agent session was called a
+conversation, and data an earlier release left on a machine says so. Berth
+moves that data to the terms above and writes or outputs nothing under the
+earlier names. One module holds the move, and a test fails when the release
+that removes it is reached.
+
+| Where | Earlier spelling | What Berth does |
+|---|---|---|
+| tmux option | `@berth_conversation` | Reads it, and replaces it with `@berth_agentSessionId` the next time it writes the binding. |
+| Snapshot field | `conversation` | Reads it. Every snapshot Berth writes has `agentSessionId`. |
+
+Where a session or a record carries both spellings, an earlier release wrote
+last and its value holds. `berth ls --json`, `berth stamp` and the resume
+template placeholder (`{agent_session_id}`) use only today's names.
 
 ### 4.1 Origin rules
 
@@ -219,56 +249,56 @@ session and any tool can read it:
   terminals at once, or from none.
 - `none` sessions are restored as processes but no frontend reopens them.
 
-### 4.2 Conversation binding
+### 4.2 Agent session binding
 
 One managed session represents one independent agent producer. Binding records
 its pane and detectable process lifetime; discovery examines all panes and independent process branches, not
 only the selected pane. Descendants of an agent are its subagents, not new
 owners. Multiple independent agents, an adapter mismatch or a hook from a
-non-owner pane must never overwrite conversation, task or lifecycle state.
-Missing process-lifetime evidence on an existing conversation means its binding
+non-owner pane must never overwrite agent session, task or lifecycle state.
+Missing process-lifetime evidence on an existing agent session means its binding
 needs verification; it is not proof that the producer changed. Discovery preserves
 the original ID and blocks automatic recovery until a producer-verified hook
-reports that same ID, or an authoritative start event establishes the conversation.
+reports that same ID, or an authoritative start event establishes the agent session.
 Existing change warnings without lifetime evidence are reclassified, not cleared.
-Replacing the producer inside the same pane does not preserve its conversation
+Replacing the producer inside the same pane does not preserve its agent session
 identity. Discovery marks the row conflicted until a verified new start event or
 explicit re-adoption establishes the replacement. Public `stamp` agent changes
-follow the same transition as adoption; manual conversation changes reset obsolete
+follow the same transition as adoption; manual agent session changes reset obsolete
 recovery expectations and capture the current profile.
 
 The session remains attachable and displays a binding conflict; snapshots keep
 the conflict and automatic recovery skips it until the user separates the
 agents and explicitly adopts the verified single producer again. Re-adoption
-clears the old conversation binding and waits for authoritative identity evidence. Pane/process identity is live-only;
+clears the old agent session binding and waits for authoritative identity evidence. Pane/process identity is live-only;
 it is never reused after a server restart.
 
-A lifecycle payload carrying a different conversation ID cannot update the
-current conversation's state. Only a start event can replace the ID. When a
+A lifecycle payload carrying a different agent session ID cannot update the
+current agent session's state. Only a start event can replace the ID. When a
 producer process is detectable, the hook must come from that process itself:
 walking up from the hook, the first agent process and any agent processes
 directly above it (an agent's own launcher) must end at the producer. An agent
 started inside the producer, such as a nested non-interactive run, is
 separated from it by a non-agent process; its hooks are ignored, so it cannot
-replace the conversation, topic or state. A delayed hook from a different
+replace the agent session, topic or state. A delayed hook from a different
 process is ignored. Unknown process formats
 retain the pane-level guard and cannot replace a different existing ID: the
 row reports a binding conflict instead. They are not process-verified. Verified
 start events may update the ID after a native fork or clear operation.
 
-**One agent conversation, one Berth session.** Inside an agent the user can
-resume any agent conversation, including one another Berth session already
+**One agent session, one Berth session.** Inside an agent the user can
+resume any agent session, including one another Berth session already
 runs or a stopped Berth session would recover. Berth follows the agent and
 never blocks or ends either side. When live Berth sessions are bound to the
-same agent and conversation ID, the one whose binding changed to it last keeps
-the agent conversation: it alone is recovered and receives rename naming. Every
+same agent and agent session ID, the one whose binding changed to it last keeps
+the agent session: it alone is recovered and receives rename naming. Every
 other one shows a binding conflict naming the session that keeps it, is skipped
 by automatic recovery and recovers again once the user separates them. All of
-them carry a warning mark: two processes writing one agent conversation can
+them carry a warning mark: two processes writing one agent session can
 lose messages, so the user closes one, or branches in one (Claude Code's
 `/branch` or `--fork-session`;
 [Claude Code sessions](https://code.claude.com/docs/en/sessions)). A stopped
-Berth session's recovery record whose agent conversation a live Berth session
+Berth session's recovery record whose agent session a live Berth session
 now runs is dropped, so restore never starts it twice.
 
 Binding authority:
@@ -278,10 +308,10 @@ Binding authority:
    stamp follows id changes). The hook runs `berth hook <agent> <event>` and passes the producer guard.
 2. **Verified native evidence.** Passive first-install binding may establish identity under the checks below.
 3. **Unbound.** Automatic restore is skipped. When recovery is requested, offer
-   the agent’s native conversation picker or an explicit new session. Berth never falls back to "most recent conversation in this directory".
+   the agent’s native agent session picker or an explicit new session. Berth never falls back to "most recent agent session in this directory".
 
-Conversation names are display metadata. Berth may pass `--name` at launch, but
-matching an old transcript title cannot establish a current conversation ID.
+Agent session names are display metadata. Berth may pass `--name` at launch, but
+matching an old transcript title cannot establish a current agent session ID.
 Fresh and externally launched sessions remain unbound until an authoritative
 start hook, verified native evidence or explicit exact-ID binding establishes their identity. A later
 name match cannot overwrite or fill that identity.
@@ -306,9 +336,9 @@ state must not overwrite a newer hook or bell acknowledgement.
 Hooks are written only by `berth hooks install <agent>`, are marked as Berth's,
 and are removed by `berth hooks uninstall <agent>`.
 
-Missing hooks mean lifecycle updates and future conversation binding may be
+Missing hooks mean lifecycle updates and future agent session binding may be
 unavailable. An already bound ID remains resumable. Berth explains hook installation separately from
-the current conversation binding: `berth new`
+the current agent session binding: `berth new`
 and `berth adopt` print the install command on stderr; a terminal other than
 VS Code attaching to such a session shows it in tmux's status line, once per
 agent per tmux server (sessions started by a custom launcher reach the user
@@ -324,26 +354,26 @@ are, and offer no in-session reload
 ([anthropics/claude-code#57852](https://github.com/anthropics/claude-code/issues/57852));
 `/hooks` only displays hooks. Only restarting the session loads the current
 configuration. For a live Claude Code session with a
-bound conversation and installed hooks, Berth compares the latest prompt in the
-conversation's transcript with the subtitle its hooks last reported. When the
+bound agent session and installed hooks, Berth compares the latest prompt in the
+agent session's transcript with the subtitle its hooks last reported. When the
 transcript holds a newer prompt, older than two minutes, that the hooks never
 reported, the row carries `hooksSilent`: a warning mark on the row, its
 details and `berth doctor` say the
 session's hooks are not reporting and that restarting it, such as exiting the
-agent and resuming the conversation, loads the current configuration. Only records
+agent and resuming the agent session, loads the current configuration. Only records
 the transcript marks as typed by a person count, including messages queued
 while the agent works; summaries, subagent turns, messages from other agent
 sessions and meta records are the agent's own and are skipped. Prompts written
-before the session bound the conversation do not count either: an earlier
-process received them, so a conversation resumed in a new session starts without
+before the session bound the agent session do not count either: an earlier
+process received them, so an agent session resumed in a new session starts without
 the warning. A transcript without that mark is not judged. Berth reads the transcript tail only and
 changes nothing in the agent.
 
 #### Late first-install binding
 
-For Claude Code, Codex CLI, Gemini CLI, OpenCode, GitHub Copilot CLI, Cursor CLI
+For Claude Code, Codex CLI, Antigravity CLI, OpenCode, GitHub Copilot CLI, Cursor CLI
 and Kimi CLI, a missed start event must not permanently prevent binding. A
-registered top-level turn event carrying an explicit conversation ID may fill an
+registered top-level turn event carrying an explicit agent session ID may fill an
 empty binding when the hook descends from the sole detected producer in the
 owning pane. Preserve a different existing ID, reject child-agent evidence and
 unknown events, and do not treat these events as recovery-start acknowledgements.
@@ -354,7 +384,7 @@ Qoder remains outside this iteration.
 A late event requires the agent to load and execute its integration. Installing
 hooks does not retroactively deliver events or establish the currently open ID.
 Passive evidence and late events are complementary; neither may guess from a
-conversation name, directory or last-used record.
+agent session name, directory or last-used record.
 
 #### Passive first-install binding
 
@@ -373,7 +403,7 @@ selection source. It must contain one complete UUID in the current composer/foot
 not transcript text or a truncated title. Verify the sole live TUI producer and its
 lifetime, derive the profile from that process's own writable native log database,
 and look up only that exact ID in the profile's native thread database. The rollout
-header must agree on the ID and identify a top-level CLI conversation: `source=cli`,
+header must agree on the ID and identify a top-level CLI agent session: `source=cli`,
 or the native TUI variant `source=vscode` with `originator=codex-tui`. Other editor
 and subagent records remain rejected. An npm wrapper may supply the owner identity,
 but profile descriptors must come from its sole direct native child with matching
@@ -381,7 +411,7 @@ CLI arguments. Recheck the
 same footer selection, producer and metadata immediately before publication.
 Never match a UUID prefix, directory recency or a daemon's arbitrary environment.
 
-A verified native selection can establish or change the same producer's conversation.
+A verified native selection can establish or change the same producer's agent session.
 Changing selection clears previous activity and prompt data; a different profile,
 producer or conflicting recovery target remains rejected. A complete new ID without
 a persisted root rollout is not yet recoverable. For bindings owned by this observer,
@@ -404,7 +434,7 @@ and `--no-daemon` launch choices must be preserved on exact-ID resume. Without a
 usable identity surface, activity display
 can still work but exact binding, summary and recovery remain unavailable.
 
-### 4.2.1 Session names and conversation titles
+### 4.2.1 Berth session names and agent session names
 
 The tmux session name remains the stable session key and terminal title. A
 name the user chooses (rename, `--name`) may use any characters, including CJK
@@ -419,45 +449,49 @@ session is gone. The default is `<base>`, then `<base>-2`, `<base>-3`, … with
 the lowest number no live session uses, where `<base>` is the short name of the
 folder; Berth also skips names its recovery records hold. Launchers that create
 tmux sessions are encouraged to follow the same shape. Whoever creates a Berth
-session names it: a launcher or tool that reuses an existing session does not
+Berth session names it: a launcher or tool that reuses an existing session does not
 rename it, and nothing infers identity from a name. A project, an agent or a
-conversation is recorded on the session or found through its binding, never
+agent session is recorded on the session or found through its binding, never
 parsed from the name.
 
-A piece of work has one name wherever it is shown: the side bar, the terminal
-title, `tmux ls` and the agent's own conversation list. The conversation title
-a person set is the source, because the conversation outlives any session that
-runs it and the agent shows the title in places Berth does not reach. The
-session name follows that title; Berth writes a title only when the user names
-the session in Berth. A title the agent generates on its own describes the
-conversation, as the topic does, and is not a name.
+A person sees one name for a piece of work, the label (§4.4). Two things carry
+names. The agent session name a person set is what the work is called, because
+the agent session outlives any Berth session that runs it and the agent shows
+the name in places Berth does not reach. The Berth session name is the address;
+Berth keeps it as a copy of that name, so `tmux ls` and the command line read
+the same. A name the agent generates on its own describes the agent session,
+as the topic does. It is not a name, and the Berth session name does not follow
+it.
 
-- A default session name is a placeholder and is never passed to the agent.
-  Launch naming passes only a name the user chose, and recovery resumes by ID
-  without a name, so neither can replace a title.
-- When an event from the agent carries a title that differs from the session
-  name, Berth renames the session to it (the address of §4.4), with the same substitutions and
-  numbering as any other name; details show the exact title when the two
-  differ. This covers a title set inside the agent and a session that binds
-  another conversation.
-- When a session binds a different conversation that has no title, the old name
-  no longer describes it, and the session returns to a default name.
+- A default Berth session name is a placeholder and is never passed to the
+  agent. Launch naming passes only a name the user chose, and recovery resumes
+  by ID without a name, so neither can replace an agent session name.
+- When an event from the agent carries a name that differs from the Berth
+  session name, Berth renames the Berth session to it, with the same
+  substitutions and numbering as any other name. This covers a name set inside
+  the agent and a session that binds another agent session. Every managed
+  session follows, whoever created it.
+- The copy can differ from its source: tmux refuses some characters, two agent
+  sessions may share a name while Berth session names are unique, and the copy
+  changes only at the agent's next event. Nothing depends on the two matching.
+- When a session binds a different agent session that has no name a person
+  set, the old name no longer describes it, and the session returns to a
+  default name.
 - Whichever naming happened last holds: a rename made in Berth that has not
-  reached the agent is dropped when the agent reports a title changed since.
-- Only sessions Berth created follow a title; a session a launcher or the user
-  created keeps the name its creator gave it. Agents that report no title with
-  their events keep today's behaviour until their evidence is recorded.
+  reached the agent is dropped when the agent reports a name changed since.
+- Agents that report no name with their events keep the Berth session name
+  they have until their evidence is recorded.
 
 Measured with Claude Code 2.1.337 on 2026-12-08: without `--name` the agent
-writes a generated title to the transcript and reports none in its events;
+writes a generated name to the transcript and reports none in its events;
 `/rename` fires no event, and the next `UserPromptSubmit` carries the new
-title; `/clear` carries a set title into the new conversation; `/resume`
-reports the chosen conversation's title in its `SessionStart`.
+name; `/clear` carries a set name into the new agent session; `/resume`
+reports the chosen agent session's name in its `SessionStart`.
 
-A rename made in Berth reaches an agent's own conversation name by the paths
+A rename made in Berth reaches an agent session name by the paths
 that agent offers, declared per adapter. Protocol naming uses the agent's own interface at
 once (if the agent's service is not running, at its next hook event). Hook
-naming returns the name from the agent's next hook that accepts a title. Launch
+naming returns the name from the agent's next hook that accepts one. Launch
 naming passes a name the user chose at launch. None of these types into the
 agent's terminal. Command naming is the fallback for agents with neither
 protocol nor hook naming: after a rename the user is asked, and only on
@@ -477,27 +511,27 @@ a command it may not have. Evidence was checked on 2026-11-08:
 | OpenCode | — | Berth's plugin applies a returned title through its SDK client (`session.update`, `body.title`) | — | — | Plugin and SDK types; 1.19.5 |
 | Copilot CLI | — | — | — | `/rename {name}` from 1.0.107, at most 100 characters | CLI command reference; SDK `session.name.set` limit. `--name` names only new sessions and is unverified on the recorded 1.0.105 |
 | Kimi Code | — | — | — | `/title {name}` from 2.5.2, at most 200 characters | Kimi Code docs for 2.5.2; `kimi web` is the only title interface and a separate terminal process is not shown to follow |
-| Gemini CLI | — | — | — | — | No title flag, hook field, interface or command; rename requests unshipped; 0.66–0.67 |
+| Antigravity CLI | — | — | — | — | Titles are generated and shown as such (read from `title` in its `conversation_summaries.db`, not the `preview` beside it); the documentation names no way for a person to set one; 1.5.27 |
 | Cursor Agent | — | — | — | — | Current docs list `/rename`, but the release that added it is unverified; the recorded 2025.09.12 build lacks it |
 
 A rename stays pending until a protocol or hook path delivers it; a hook skips
-the title when the conversation already has it. A pending rename lives with the
+the name when the agent session already has it. A pending rename lives with the
 live session and is not carried through a server loss.
 Protocol naming connects only to an agent service that is already running and
 never starts one; failure leaves the rename successful and silent. The control
 socket and its WebSocket transport are not a documented Codex interface, so the
 verified version is recorded with the adapter. Agents with no path keep their
-own conversation names, shown beside the session name.
+own agent session names.
 
-A launcher may choose the session name; detecting an agent never renames the session or imposes
-a launcher. Agent conversation titles are separate display metadata, read only
-from the exact bound conversation ID. Titles must not replace IDs for restore,
-and a prompt excerpt must not be presented as an explicit conversation name.
-When available, details show the conversation title and ID alongside the session
-name. Missing or unreadable title data leaves the title absent. JSONL title readers
+A launcher may choose the Berth session name; detecting an agent never renames the session or imposes
+a launcher. Agent session names are display metadata, read only
+from the exact bound agent session ID. Names must not replace IDs for restore,
+and a prompt excerpt must not be presented as an explicit agent session name.
+When available, details show the agent session ID. Missing or unreadable
+name data leaves the name absent. JSONL name readers
 search records from the end until the latest matching names are found; disjoint
 head/tail samples cannot establish the latest name. Memory holds read chunks and
-at most one complete JSON record, not the whole conversation.
+at most one complete JSON record, not the whole agent session.
 
 Derived title caches live in Berth's state directory, never in agent stores or
 recovery snapshots. They contain only requested IDs/titles and a source fingerprint
@@ -509,8 +543,8 @@ Cache read/write failure falls back to direct inspection and never blocks sessio
 
 Existing launch-time name propagation (Claude Code and Qoder) is preserved.
 A launcher that supports resume must resolve its own named session to an exact
-conversation, or report that it cannot; it must not silently resume the latest
-conversation in the directory. Berth never rewrites agent databases to force
+agent session, or report that it cannot; it must not silently resume the latest
+agent session in the directory. Berth never rewrites agent databases to force
 name agreement. Native agent naming support, where available, belongs to the
 launcher or agent hook, not terminal discovery.
 
@@ -534,7 +568,7 @@ passes, before startup restoration and the first discovery finish; those update
 it in place. A reload never leaves the list empty while discovery runs.
 Local terminal and editor-group events update the active marker from known
 terminal identities without waiting for agent discovery. This applies equally to
-managed agent sessions, managed shells and unmanaged tmux sessions. Closing a view removes
+managed sessions running agents, managed shells and unmanaged tmux sessions. Closing a view removes
 its local membership immediately; session lifetime still comes from tmux.
 Creation runs outside the editor event loop and retains its serialized core
 transaction and required snapshot. Inventory results sampled before a terminal
@@ -558,11 +592,11 @@ seconds or microseconds. New UUID records require the boot UUID as well. The sam
 compatibility applies to agent-producer identity and native activity checks.
 Discovery may normalize an old identity and clear only the producer-changed
 flag when the single live agent, pane, PID and process birth all match; it must
-preserve conversation/profile identity and unrelated binding issues.
+preserve agent session/profile identity and unrelated binding issues.
 A verified Claude native `waiting` observation changes working to waiting for
 user input; `idle` clears activity. This includes native choice prompts such as
-usage-limit dialogs. Neither observation changes the conversation or answers
-an agent prompt. Matching requires the exact PID, conversation and process birth.
+usage-limit dialogs. Neither observation changes the agent session or answers
+an agent prompt. Matching requires the exact PID, agent session and process birth.
 Each connection has its client PID and terminal;
 verified application names are shown when available. A matching live host
 registration supplies its application name before process-name or terminal-type
@@ -590,7 +624,7 @@ Copilot recovery preserves its model/reasoning options, explicit tool restrictio
 added directories and switches disabling telemetry, updates, built-in MCPs,
 custom instructions or user questions. Startup prompts (`--interactive`/`-i`
 and `--prompt`/`-p`), names and session selectors are consumed with their values
-and omitted; the bound conversation ID is the sole recovery target. Option
+and omitted; the bound agent session ID is the sole recovery target. Option
 arity is checked against native CLI help (1.0.105). Unsupported syntax continues
 to require review rather than silently changing the recovered configuration.
 
@@ -647,7 +681,7 @@ Discovery runs whenever Berth looks at sessions — every full snapshot (so ever
 hook-triggered snapshot), a client attaching to an unmanaged session (reattaching
 managed ones, as editor terminals do on reload, does not queue on the state lock), `berth ls`, `berth doctor`, and
 a VS Code refresh — and is switched off with `[sessions] auto_adopt =
-false` or `BERTH_AUTO_ADOPT=0`. Conversation ids come from agent hooks or
+false` or `BERTH_AUTO_ADOPT=0`. Agent session ids come from agent hooks or
 the binding authority rules for any session (§4.2).
 
 A refresh costs what changed, not how often it runs or how many windows run
@@ -665,43 +699,44 @@ is therefore listed within 10 seconds, and at once on the next action.
 
 ### 4.4 Identity, names and addresses
 
-A session name used to do three jobs: it was what a row showed, what state was
+A Berth session name used to do three jobs: it was what a row showed, what state was
 kept under, and how tmux addressed the session. Changing it for one job
 disturbed the other two. The three are separate:
 
-- **Identity.** The core gives every managed Berth session an ID when it is
+- **Identity.** The core gives every managed Berth session a Berth session ID when it is
   created, adopted or restored. The ID is written on the session, saved in the
-  snapshot and kept through rename, a change of conversation and restore. It is
+  snapshot and kept through rename, a change of agent session and restore. It is
   opaque: nothing is read from it. Frontends keep what belongs to a session
   (pins, reminders, unread marks, which terminal shows it) under the ID. A
   session that is not managed has no ID and no kept state.
-- **Name.** The core computes one label for each row: the title a person set on
-  the bound conversation; failing that, the title the agent generated, marked
-  as generated; failing that, the session name. Two rows may carry the same
-  label, since agents let conversations share a title; the second line and the
+- **Label.** The core computes one label for each row, the first of these
+  that exists: a rename made in Berth that has not reached the agent yet; the
+  name a person set on the bound agent session; the name the agent generated,
+  marked as generated; the Berth session name. Two rows may carry the same
+  label, since agents let agent sessions share a name; the second line and the
   time of last activity tell them apart. Frontends show the label as given and
-  mark a generated one as secondary text; they do not combine names and titles
+  mark a generated one as secondary text; they do not combine the two names
   themselves.
-- **Address.** The tmux session name addresses the session for tmux, the CLI
-  and launchers. It follows a set title as §4.2.1 describes, and the terminal
-  title shows the label the core last wrote on the session. Both are copies
-  that can lag behind until the agent's next event, and nothing depends on
-  them matching.
+- **Address.** The Berth session name addresses the session for tmux, the
+  command line and launchers. It follows a name a person set as §4.2.1
+  describes, and the terminal title shows the label the core last wrote on the
+  session. Both are copies that can lag behind until the agent's next event,
+  and nothing depends on them matching.
 
 Each decision is known in one place:
 
 | Decision | Known only to | Others receive |
 |---|---|---|
-| What a row is called, and whether that is a generated title | Core | A label and a generated mark on each row |
+| What a row is called, and whether that is a generated name | Core | A label and a generated mark on each row |
 | What identifies a session | Core | An opaque ID on each row |
-| How an agent stores and reports titles | That agent's adapter | The current title and whether a person set it |
+| How an agent stores and reports agent session names | That agent's adapter | The current name and whether a person set it |
 | Where session state is stored in tmux | The tmux client module | Read and write calls; a CLI query for tools outside Berth |
 | Where pins and reminders are stored | Each frontend | Nothing; they are kept under the ID |
 
 **Staged delivery.** This arrives behind one release switch,
 `unified_names` in the configuration file (§5.5), off by default. The switch
-is read in two places only: the core's label, which is the session name when
-it is off, and the key frontends keep state under, which is the session name
+is read in two places only: the core's label, which is the Berth session name when
+it is off, and the key frontends keep state under, which is the Berth session name
 when it is off. Issuing IDs does not depend on it. With the switch off Berth
 behaves as 0.5.2. While the switch exists, state is written under both keys,
 so turning it either way loses nothing.
@@ -709,21 +744,20 @@ so turning it either way loses nothing.
 The first step covers one path through every part: Claude Code only, the
 label on side bar rows only, pins only, the terminal title only. It is accepted
 when, in a real window with the switch on: a new session shows the generated
-title as secondary text; after `/rename` the row shows the new title and the
+name as secondary text; after `/rename` the row shows the new name and the
 terminal title follows with the next message; a pinned row stays pinned and
 titled through `/clear`; and both survive the tmux server ending and the
-session being restored. The remaining places that show a session name, the
-remaining kept state, the address following for every managed Claude Code
-session and the other agents follow in that order. Once the places that show a
+session being restored. The remaining places that show a Berth session name, the
+remaining kept state and the other agents follow in that order. Once the places that show a
 name are complete and have been accepted in a real window, the next release
 turns the switch on by default, and the release after it removes the switch and
 the paths it guarded.
 
 Every place Berth for VS Code names a session to the user shows the label: the
 row, its details, the session picker, notifications, prompts and confirmations.
-Details add the session name on its own line when it differs. The rename prompt
-starts from the label, or from the session name when the label is a generated
-title. The command line and `berth doctor` name sessions by session name,
+Details do not repeat the Berth session name. The rename prompt
+starts from the label, or from the Berth session name when the label is a generated
+name. The command line and `berth doctor` name sessions by Berth session name,
 because that is what their arguments take; `berth ls --json` carries the label.
 
 A snapshot written by an older Berth omits the identity. Restore then takes it
@@ -759,7 +793,7 @@ The VS Code extension is published to the Marketplace, not npm.
 
 | Command | Behaviour |
 |---|---|
-| `berth ls [--json]` | All sessions: name, agent, cwd, conversation, origin, attached clients, managed or not, and whether the agent's hooks are installed. |
+| `berth ls [--json]` | All sessions: name, agent, cwd, agent session, origin, attached clients, managed or not, and whether the agent's hooks are installed. |
 | `berth new <agent> [--name] [--cwd] [--origin] [-- args]` | Create a managed session and run the agent's launch command in it, with any extra agent arguments. Name defaults to the cwd's basename, made unique. |
 | `berth adopt <session> --agent <id> [--origin]` | Stamp an existing session so it is managed. |
 | `berth attach <session> [--origin]` | Attach, re-stamping origin when given. |
@@ -771,7 +805,7 @@ The VS Code extension is published to the Marketplace, not npm.
 | `berth restore [--origin <o>] [--session <s>] [<snapshot>]` | Explicit restore from a chosen snapshot, same rules as `ensure`. |
 | `berth show <session> [<snapshot>]` | Print saved scrollback. |
 | `berth doctor [--json]` | Report unbound sessions, missing working directories, unknown agents and agents in use without hooks. |
-| `berth present <session>` | Show an agent session's state again on the terminals attached to it. |
+| `berth present <session>` | Show the agent's state again on the terminals attached to it. |
 | `berth hooks install\|uninstall <agent>` | Agent hooks (§4.2). |
 | `berth hooks upgrade codex` | Add missing events to a recognized legacy Berth installation; preserve existing definitions and native trust settings. |
 | `berth tmux install\|uninstall` | Managed block in the user's tmux config: snapshot, bell and attach hooks. |
@@ -804,11 +838,11 @@ Users override either per agent in config:
 ```toml
 [agents.claude]
 launch = "claude {args}"
-resume = "claude --resume {conversation} {args}"
+resume = "claude --resume {agent_session_id} {args}"
 
 [agents.codex]
 launch = "codex"
-resume = "codex resume {conversation}"
+resume = "codex resume {agent_session_id}"
 ```
 
 A **custom launcher** (any user script) may replace `berth new` entirely. Its
@@ -836,7 +870,7 @@ When the agent exits, the session ends — Berth does not leave a stray shell.
   only when auto-adoption is enabled. Owned creation stamps metadata before
   releasing the agent process. Unverified external hooks cannot adopt a session.
 - Runtime tmux lifecycle hooks record normal closure by server lifetime and
-  immutable session ID, including the last session. They do not edit tmux.conf.
+  immutable tmux session ID, including the last session. They do not edit tmux.conf.
   Paths embedded in tmux hook commands remain literal through both tmux format
   expansion and shell parsing. Only explicit runtime placeholders may expand;
   format-looking directory or executable names cannot redirect a hook.
@@ -871,11 +905,11 @@ When the agent exits, the session ends — Berth does not leave a stray shell.
   are checked against their creation time and cannot silently imply identity.
 - Stopped names are reserved for explicit creation as well as generated names.
   An external live session reusing a stopped name creates a visible conflict;
-  snapshots preserve the stopped conversation instead of replacing it. Rename
+  snapshots preserve the stopped agent session instead of replacing it. Rename
   or end the colliding live session to expose the stopped record again. Neither
-  action implicitly forgets a distinct stopped conversation. Retry applies the
+  action implicitly forgets a distinct stopped agent session. Retry applies the
   same identity collision check before ending any live attempt; it cannot replace
-  a different live conversation merely because the names match.
+  a different live agent session merely because the names match.
 - Every agent change validates the currently observed producer; an incompatible
   producer selection is rejected. Re-adoption of a conflicted producer or an
   agent change clears the prior binding and all recovery
@@ -903,7 +937,7 @@ These mappings are verified against Claude Code 2.1.310 and its
 [hook reference](https://code.claude.com/docs/en/hooks).
 A cancelled or denied turn may emit no terminal hook. Inventory supplements hooks
 with the read-only `claude agents --json` query in the recorded profile. Only an
-unambiguous interactive idle record matching the bound conversation, live producer
+unambiguous interactive idle record matching the bound agent session, live producer
 PID, process lifetime and pane may clear working/waiting and its note. It never
 creates a binding or successful completion, and preserves done. Unsupported CLI
 versions, query errors, unknown records and conflicting identities leave state
@@ -912,10 +946,10 @@ A paced listing runs this query with discovery, at most once in 10 seconds
 (§4.3).
 
 Codex activity may be supplemented by a read-only observation of the current
-producer pane's visible viewport. This is presentation evidence, not conversation
+producer pane's visible viewport. This is presentation evidence, not agent session
 identity: it never writes a binding, stored prompt summary, successful completion or
 recovery metadata. A recognized visible prompt may supply an ephemeral `terminalPreview`
-when no trusted task text or conversation title is available. This is a best-effort
+when no trusted task text or agent session name is available. This is a best-effort
 excerpt, not a verified latest-message record. Require the native composer/footer,
 a preceding top-level prompt and a following response marker; reject fenced text,
 commands and empty prompts. Never inspect scrollback or retain the excerpt between
@@ -926,7 +960,7 @@ the visible native version header and model/reasoning footer shape; text in scro
 Working may replace a stale done display, but never a hook-reported permission
 wait. When the native layout is hidden, truncated or unknown, do not infer idle or
 success. Recheck session incarnation, producer lifetime, pane and activity revision
-before presenting a sample. A configured footer's complete session ID is a candidate for the independent
+before presenting a sample. A configured footer's complete agent session ID is a candidate for the independent
 profile and rollout validation in §4.2, not permission to bind from screen text alone.
 No Codex configuration or launcher is changed by this observer.
 
@@ -935,39 +969,58 @@ revision; before applying a result, inventory rechecks that revision, identity a
 activity metadata, server/session incarnation and the producer lifetime. Scheduling
 markers are excluded from that comparison: another observer starting a query
 cannot invalidate an otherwise current result. A newer turn invalidates an
-older observation even when both turns have the same activity and conversation.
+older observation even when both turns have the same activity and agent session.
 Each inventory pass queries at most one profile, with a 1.5-second timeout, forced
 termination on expiry and a bounded output buffer. A CLI that ignores graceful
 termination must not keep the inventory worker blocked. Profiles with eligible active sessions are selected by
 oldest last attempt, so a failed profile cannot starve another. These attempt
 markers are scheduling metadata, not evidence of idle or cancellation.
 
-Gemini reports working on `BeforeAgent`. `BeforeModel` changes an existing
-permission wait to working when the next model request begins after tool decisions resolve.
-An individual tool completion does not clear another tool's pending approval.
+Antigravity CLI reports its own state. Whenever its state changes it runs the
+`title` command of its settings (`~/.gemini/antigravity-cli/settings.json`)
+with a snapshot on stdin, and Berth takes state from that snapshot rather than
+from the order of hook events: `agent_state` `working` is working, a pending
+`tool_confirmation_pending` is waiting, and `idle` ends working or waiting.
+Measured on 1.5.27: a turn cancelled with Escape goes to `idle` and an approval
+dialog sets `tool_confirmation_pending`; no hook reports either. The snapshot
+does not tell a finished turn from a cancelled one, so done comes from `Stop`,
+which fires only for a turn that completed; a `Stop` that carries an error
+clears activity without reporting completion. A snapshot never changes done:
+one sent just before `Stop` can arrive after it. `PreInvocation` reports
+working as well and carries the prompt for the topic.
 
-Gemini cancellation may omit `AfterAgent`. On a verified `BeforeAgent`, core
-records a live-only cursor into the hook's native transcript: canonical file
-identity, byte offset and prefix fingerprint, within the recorded Gemini profile.
-For cancellation, inventory requires a new typed native `info` cancellation
-record for the bound conversation after that cursor, including native rewind
-records following cancellation. This may override a late completion hook from
-the aborted turn. User/model text with the same content is not a cancellation
-signal. A later message, partial record,
-changed file identity/prefix, unknown schema or unreadable file leaves activity
-unchanged. Reads are bounded and run outside the state lock; the same producer,
-profile, session incarnation and activity revision checks apply before clearing.
-A typed terminal error or the native failure summary may override done only
-when `AfterAgent` has acknowledged the end of that loop. An error record alone
-cannot clear working: diagnostic errors can occur while a turn continues.
-This handles both full and reduced error verbosity without treating a successful
-response following an earlier error as failure.
-Session start and a new request discard the previous cursor. This observation
-never binds a conversation or marks a turn successful.
+The snapshot also carries the account's email, plan and quota. Berth reads
+`agent_state`, `tool_confirmation_pending`, `conversation_id` and
+`conversation_title` and stores or shows nothing else. A snapshot that names a
+conversation other than the bound one is ignored.
+
+`berth hooks install antigravity` writes the hooks and the `title` command
+together, and uninstalling removes both. A `title` command the user already has
+is never replaced: installation writes nothing and says so. Berth's command
+prints the conversation's title, which the CLI sets as the pane's title; the
+CLI sets none of its own while idle (1.5.27). Hooks without the `title` command
+are an incomplete installation and are reported as one. Without either, the
+session is discovered and its state is unknown.
+
+Every hook event carries `rootConversationId`, which is the agent session Berth
+binds; a subagent's own `conversationId` is never a binding. Binding happens at
+the first prompt: `SessionStart` fires then, not when the CLI opens.
+
+With subagents a conversation's own `Stop` is not the turn's end. Three orders
+were recorded on 1.5.27: the subagent stops while the root is mid-request; the
+root stops first with `fullyIdle` false and the subagent stops last; the root
+stops, is called again and stops for good after the subagent. Berth reports
+done on the root's `Stop` with `fullyIdle` true, or on a subagent's `Stop` with
+`fullyIdle` true when the root has already stopped to wait (`@berth_awaitingSubagents`,
+live-only, cleared by the root's next request). No other `Stop` changes state.
+
+A print-mode timeout sends no hook and its transcript records nothing; whether
+print mode runs the `title` command is not measured, so such a session may stay
+working until its next turn.
 
 Cursor's `stop` hook reports the end of the loop, not necessarily success.
 Only `status: completed` produces done; aborted, error, missing or unrecognized
-outcomes clear activity and its note without success. The conversation binding
+outcomes clear activity and its note without success. The agent session binding
 and next prompt remain intact. This follows the [official stop schema](https://cursor.com/docs/hooks#stop),
 checked 2026-11-01; runtime delivery by individual CLI versions remains a separate
 acceptance requirement.
@@ -981,7 +1034,7 @@ Kimi binds its agent at session creation. Exact-ID recovery omits creation-only
 model, permission and directory restrictions continue to follow the adapter policy.
 Kimi emits `Interrupt` instead of `Stop` when a user cancels a turn, and
 `StopFailure` when a turn fails. Both clear active state and note while preserving
-the bound conversation; neither produces a successful-completion indicator.
+the bound agent session; neither produces a successful-completion indicator.
 `PermissionResult` returns the session to working after an approval decision,
 including denial when Kimi continues its agent loop. The subsequent lifecycle
 event determines whether the turn completes, fails or is interrupted.
@@ -989,7 +1042,7 @@ event determines whether the turn completes, fails or is interrupted.
 Qoder returns to working after `PostToolUse` or a non-interrupted
 `PostToolUseFailure`; a completed permission-gated tool must not leave an approval
 request active. `PostToolUseFailure` with `is_interrupt: true` and `StopFailure`
-clear activity and its note without declaring completion or changing conversation
+clear activity and its note without declaring completion or changing agent session
 identity. Unknown events and unverified denial semantics do not synthesize a state.
 These mappings follow [Qoder's hook reference](https://docs.qoder.com/cli/hooks);
 native version delivery remains a separate acceptance check.
@@ -997,7 +1050,7 @@ native version delivery remains a separate acceptance check.
 Codex recovery retains the verified `--no-alt-screen` terminal presentation option.
 Codex maps `UserPromptSubmit` and completed-tool `PostToolUse` events to working,
 `PermissionRequest` to waiting and `Stop` to done. `Interrupt` clears active
-state and its note without declaring success or changing conversation identity.
+state and its note without declaring success or changing agent session identity.
 A new prompt replaces a previous turn's completion. Permission details use the
 agent-provided message or tool description, with a tool-name fallback. Independently trusted hooks cannot suppress the terminal-bell fallback
 based on file presence alone; a bell must preserve an already reported waiting
@@ -1056,13 +1109,17 @@ native terminal-outcome reconciliation.
   producer environment. Unknown external profile identity remains explicit;
   host environment alone is not proof of the producer's profile.
 - Unknown or legacy agent profiles block automatic recovery. The user can select
-  the stopped conversation's profile with Choose Recovery Profile or
+  the stopped agent session's profile with Choose Recovery Profile or
   `berth recovery-profile <session> --root <directory>` (`--current` explicitly
   selects the invoking environment). This records only directory selectors,
   never credentials. Titles and hook checks/installations use that same profile.
-  Gemini records `GEMINI_CLI_HOME` when set. It selects a home directory, so
-  Gemini settings live in its `.gemini` child. Choosing a Gemini recovery root
-  selects the `.gemini` folder and stores its parent as `GEMINI_CLI_HOME`.
+  Antigravity CLI keeps its profile in `.gemini` under `HOME` and follows
+  `HOME` alone: on 1.5.27 an empty home gets `.gemini/config/` and
+  `.gemini/antigravity-cli/` created in it, and `GEMINI_CLI_HOME` and the XDG
+  variables change nothing. Its recovery root is that folder under the selected home.
+  `.gemini/config/` is shared with the Antigravity app and IDE, so Berth's
+  hooks there are loaded by all three; outside tmux the hook does nothing.
+  `.gemini/antigravity-cli/settings.json`, where the `title` command goes, is the CLI's alone.
 - Launch/resume also refreshes PATH and the Berth configuration/state routing for
   hook children. These runtime values are separate from persisted agent identity.
 - Host attachment preserves the complete tmux endpoint, including socket-path
@@ -1096,10 +1153,10 @@ panes remain untouched and receive a deferred-reattachment message in the script
   restore looks for a missing session identity in the earlier kept snapshots.
 - Contents:
   - `sessions.json` — one entry per managed session: name, cwd, agent, argv,
-    conversation id, origin, and the tmux server lifetime it was seen in
+    agent session id, origin, and the tmux server lifetime it was seen in
     (server start time and pid).
   - `scrollback/<name>.txt` — last N lines of each pane (default 3000), for
-    reading only. Every accepted session name is an opaque data key, including
+    reading only. Every accepted Berth session name is an opaque data key, including
     names that match object prototype properties; snapshot capture and carry-forward
     must preserve their scrollback without special treatment. Missing scrollback
     may be omitted. Other read failures must abort carry-forward and recovery
@@ -1109,8 +1166,8 @@ panes remain untouched and receive a deferred-reattachment message in the script
   (installed by `berth tmux install`, which also hooks `alert-bell`, §4.2,
   `client-attached` / `client-session-changed`, §7.3, and `client-detached` /
   `pane-died`, §7.4). Listing sessions takes a full snapshot only when it
-  adopted a session or the newest snapshot lacks a live agent session it would
-  record; a live session whose name a stopped conversation reserves (§4.2) is
+  adopted a session or the newest snapshot lacks a live session running an agent it would
+  record; a live session whose name a stopped agent session reserves (§4.2) is
   not recorded, so it never asks for one. Listing twice with nothing changed
   writes nothing the second time. Stamping takes a snapshot only when it
   changed a value a restore needs; stamping the values a session already has
@@ -1136,23 +1193,23 @@ panes remain untouched and receive a deferred-reattachment message in the script
   (§5.4), so a crash is never read as an ending. `berth forget <session>`
   (VS Code: *Forget Session…* on a stopped row) gives up a stopped session.
 - Retention: newest K snapshots (default 5).
-- Snapshots contain conversation text and are never meant for version control.
+- Snapshots contain agent session text and are never meant for version control.
 
 ### 5.4 Restore
 
 - `ensure` reads live tmux first; if a managed session is missing, it rebuilds
   from the newest snapshot. After a reboot there is no tmux server, so the
   snapshot is the only source.
-- An agent session keeps its pane when the agent's process fails: a non-zero
+- A session running an agent keeps its pane when the agent's process fails: a non-zero
   exit status or a signal. A clean exit closes the session. The kept session
   reports failed recovery with the exit status or signal, its output stays
-  inspectable, and Retry Recovery reissues the same bound conversation. This
+  inspectable, and Retry Recovery reissues the same bound agent session. This
   uses tmux `remain-on-exit failed`; a tmux without that value closes the
   session on any exit. Sessions Berth did not launch keep their own setting.
-- A rebuilt agent session requires an exact conversation ID and a resume
+- A rebuilt session running an agent requires an exact agent session ID and a resume
   template. Missing IDs, missing directories, missing executables and binding
   conflicts produce distinct skipped results. No failure silently starts a new
-  conversation or substitutes a shell. Shell sessions reopen in their cwd.
+  agent session or substitutes a shell. Shell sessions reopen in their cwd.
   Creating or restoring a plain shell explicitly replaces the staging process
   with tmux's configured default shell; an omitted respawn command would repeat
   the staging process and is not a successful launch.
@@ -1171,7 +1228,7 @@ panes remain untouched and receive a deferred-reattachment message in the script
 - Without a matching acknowledgement within 30 seconds, recovery is unconfirmed:
   inspect the terminal before relying on it. Agents without start hooks begin
   unconfirmed. A later matching hook can still confirm. Recovery status and
-  reason survive snapshots; a live tmux session is not proof of conversation
+  reason survive snapshots; a live tmux session is not proof of agent session
   recovery. The agent starts only after its expected identity is registered.
 - An intentional End removes the restore record even when it ends the last
   session and tmux shuts down. Detach only closes the local terminal view.
@@ -1183,7 +1240,7 @@ panes remain untouched and receive a deferred-reattachment message in the script
 - A stopped record whose folder is missing offers Choose Recovery Folder. Opening
   it in a frontend does not attempt a restore: the frontend says the folder no
   longer exists and offers Choose Recovery Folder and Forget Session. Selecting an existing folder
-  updates only that record's cwd; its agent and exact conversation ID remain.
+  updates only that record's cwd; its agent and exact agent session ID remain.
   Cancellation changes nothing. The host can then request recovery through the
   normal guarded open action. A running session cannot be relocated this way.
 - `--origin` limits work to one frontend's sessions.
@@ -1263,7 +1320,7 @@ Berth runs with no config file.
   Layout Profile in a separate group. Native bootstrap acceptance is tracked
   in [iterations](iterations.md).
   [VS Code Profiles](https://code.visualstudio.com/docs/configure/profiles) are
-  distinct from terminal shell profiles and agent conversation profiles.
+  distinct from terminal shell profiles and agent session profiles.
 - **Session view.** The rich session list, contributed as a webview view so
   the user can place it in any side bar. VS Code's native tree has one line
   per row, a fixed hover delay and no way to wrap; a session needs a second
@@ -1273,13 +1330,13 @@ Berth runs with no config file.
     carries follows the vertical tabs of agent terminal apps (cmux, Warp):
     agent; state (`@berth_state`) with the latest notification; unread;
     topic; git branch; live connections (this window / application name / other
-    terminal / detached / stopped — in snapshot, not live); conversation bound or not; hooks.
+    terminal / detached / stopped — in snapshot, not live); agent session bound or not; hooks.
   - **Card.** Line one: the agent's sourced product mark (a
     terminal icon for a shell or an unrecognised agent), the row's label (§4.4), and a state badge on the
     right (working activity glyph, waiting `!`, unread `•`). Line two, the subtitle: the
     latest notification while waiting or done (what the agent needs from the
     user), otherwise the topic — the first line of the user's latest prompt
-    (§4.2 hooks), then the exact-bound conversation title when no task text is
+    (§4.2 hooks), then the exact-bound agent session name when no task text is
     available, then the ephemeral visible-terminal prompt preview. Duplicate
 name/title/task text is suppressed. Cards use at most
     two lines, with no reserved empty line. Connection markers stay on the
@@ -1335,7 +1392,7 @@ name/title/task text is suppressed. Cards use at most
     or coding product mark, not a company or sibling chat-product logo. Prefer
     official assets; a documented third-party rendering is allowed when a
     suitable official product asset is unavailable. Preserve official artwork
-    and colours; monochrome assets use the theme foreground. The accessible session name includes the agent
+    and colours; monochrome assets use the theme foreground. The accessible Berth session name includes the agent
     name; details also show it as text. Asset origins, pinned revisions and
     licenses are recorded in the extension third-party notices. Functional
     icons remain Codicons; modifiers such as `~spin` map to the web font
@@ -1352,7 +1409,7 @@ name/title/task text is suppressed. Cards use at most
     *Pin* moves a session to a *Pinned* section above the folders, as Codex
     keeps pinned chats above its projects: most recent first and with no Show
     more limit. It leaves its folder's list, so its first line names the
-    folder in muted text after the session name, and the name gives way first
+    folder in muted text after the Berth session name, and the name gives way first
     when the row is narrow. *Unpin* returns it. The section is absent while
     nothing is pinned. Pins are saved per workspace, follow a
     rename, and are a view preference, not session metadata.
@@ -1382,9 +1439,9 @@ name/title/task text is suppressed. Cards use at most
     then looks idle, since it is the normal resting state; a new state
     replaces the notification, so a finished card never shows an old
     permission request. *Mark as Read* clears unread without opening the
-    session; *Mark as Unread* sets it again on a live agent session, so a result
+    session; *Mark as Unread* sets it again on a live session running an agent, so a result
     the user means to come back to stays in attention navigation.
-    *Remind Me Later…* on a session offers in 30 minutes, in 1 hour, in 3 hours
+    *Remind Me Later* on a session offers in 30 minutes, in 1 hour, in 3 hours
     or tomorrow at 9:00. When it is due the session becomes unread and a
     notification names it, with Open. The session is not hidden meanwhile: a
     small clock mark shows the pending reminder, its hover states the time, and
@@ -1428,31 +1485,32 @@ name/title/task text is suppressed. Cards use at most
     (waiting, else unread) with the same badge and colour.
   - **Activity time.** Keep timestamps out of the default session rows; the
     message time orders them (see Order). Hover may show the current turn start, current waiting
-    duration and completion time, with relative time plus local date/time and a
-    copyable ISO timestamp. Use validated lifecycle-hook receipt times or exact-bound
+    duration and completion time, with relative time plus local date/time. Use validated lifecycle-hook receipt times or exact-bound
     native event timestamps; never polling, file mtime, terminal output or inferred
     idle time. Hook times represent receipt, not reconstructed historical events.
     Missing evidence stays absent. Repeated same-state hooks retain the initial
     time; an explicit user prompt resets the turn start even if already working.
-    Native samples retain event time rather than observation time. New conversations,
+    Native samples retain event time rather than observation time. New agent sessions,
     unknown state writes, screen-only overrides and restores cannot inherit timings.
     Future or malformed dates are omitted. Time labels refresh with normal inventory
     updates; no per-row timer or new background polling is introduced.
   - **Hover card.** After `berth.hover.delay`, or VS Code's
     `workbench.hover.delay` while that is unset (VS Code's default is 1500 ms
     on macOS and 500 ms elsewhere; it does not let an extension change that
-    setting for its own views, so Berth reads it), a card in VS Code's hover style: the session name
+    setting for its own views, so Berth reads it), a card in VS Code's hover style: the Berth session name
     with the agent's icon, the notification as a quote, then state,
     connection, branch, folder and any warning, each line led by its icon.
-    Every data value in details has a small, labelled Copy action: session and
-    folder names, agent name, notification/topic text, connection value, branch,
-    full folder path, conversation title and exact ID. Copy uses the complete
+    A value a person pastes elsewhere has a small, labelled Copy action: the
+    label, folder name, notification, task and prompt text, agent session name
+    and exact ID, full folder path, branch and agent profile. Agent name,
+    connection and times have none. The Berth session name is not in details; the
+    row's context menu copies it (*Copy Berth Session Name*). Copy uses the complete
     underlying value, without field labels or display shortening. Buttons are
     keyboard reachable, preserve the open card and report host-confirmed success
     or failure. Pending copy requests retain keyboard focus and suppress duplicate
     activation; success or failure must not move focus. State chips, guidance
     and warning prose are not data fields.
-    Conversation-binding warnings apply to agent sessions, not plain shells.
+    Binding warnings apply to sessions running agents, not plain shells.
     The details form a non-modal dialog: entering it never selects or opens
     the session. The pointer can cross the gap, read, scroll and select text
     without a deadline. Full paths wrap in the card. Keyboard focus on a row
@@ -1480,11 +1538,37 @@ name/title/task text is suppressed. Cards use at most
     changes to its source update the displayed details. Updates retain keyboard
     focus on the same value action and preserve scroll position. If that action
     disappears, focus returns to the details content, without activating a session.
+  - **In place.** An action on one row with a short answer is answered at
+    that row, not in the editor's top input: the eye stays where the object is.
+    Search across everything, choices among many items, long text and
+    irreversible confirmations keep VS Code's own input, pickers and dialogs.
+    - *Rename* edits the name in the row: double-click, F2 or the context
+      menu on a live session. The field starts from the label, or from the
+      Berth session name when the label is a generated one. A refused name is
+      explained under the field while it is typed; Enter applies, Escape
+      cancels, leaving the field applies a valid changed name. Enter that
+      confirms input-method composition does not apply. Refreshes do not
+      disturb the field. A rename the core refuses reopens the field with the
+      reason. When the agent keeps its own name and needs a typed command
+      (§4.2.1), the offer to type it appears under the renamed row, never
+      focused on its own.
+    - A group's *New Session Here* lists the agents in a menu at that group,
+      in the configured order; nothing is asked when the launcher picks the
+      agent.
+    - *Remind Me Later* is a submenu of the session's context menu holding
+      the times.
+    - *Check Recovery Readiness* writes its findings and their repair actions
+      into that session's details and opens them; they are dropped when the
+      details close.
+    - A filter field above the list narrows it to sessions whose label, Berth
+      session name, subtitle or details contain the text, shows every match
+      regardless of *Show more* and folding, and is cleared by Escape. *Find a
+      Session…* stays for when the view is not in sight.
   - **Interaction.** Click shows the session (below); right-click opens VS
     Code's own context menu with the same actions as before, plus *Mark as
     Read* and *Forget Session*; title bar actions and the view badge (count of
     sessions waiting) are VS Code's. Keyboard: up/down, Home/End, Enter to
-    show, Shift+F10 or the menu key for the context menu, left/right to fold
+    show, F2 to rename, Shift+F10 or the menu key for the context menu, left/right to fold
     groups. It is announced to screen readers as a list of groups and
     sessions, each with its full state in words, never by colour alone.
   - **Updates.** The extension sends the view a new model only when something
@@ -1511,7 +1595,7 @@ name/title/task text is suppressed. Cards use at most
   requires live tmux ancestry, never a display-name match. If no owned terminal
   exists, first attach an Editor terminal and confirm its exact session and PID;
   only then detach the previously identified unowned local clients. Do not
-  dispose their terminal objects or kill their shells or agent session. Failure before confirmation leaves the
+  dispose their terminal objects or kill their shells or agents. Failure before confirmation leaves the
   original connections intact. Revalidate each source identity and destination
   before detaching; switched or disappeared clients are not transferred.
   This handoff does not leave an extra connection or a spurious +1. Existing
@@ -1537,8 +1621,8 @@ name/title/task text is suppressed. Cards use at most
   and a dismiss button; the error text is in its hover. Dismissing hides the
   line until a refresh succeeds and a later one fails. With no list to show,
   the error text and Retry take the list's place.
-- **Find a session.** A native Quick Pick searches session name, exact-bound
-  conversation title and folder across live and stopped inventory, listed in
+- **Find a session.** A native Quick Pick searches Berth session name, exact-bound
+  agent session name and folder across live and stopped inventory, listed in
   the sidebar's activity order. Results show
   product identity and lifecycle/recovery state. Selection uses the same guarded
   open action; cancellation leaves selection and terminals unchanged. Removed
@@ -1560,7 +1644,7 @@ name/title/task text is suppressed. Cards use at most
   to a tab row, so Berth adds state through the channel that does update:
   `${sequence}`, the OSC 2 title, which VS Code records only on unnamed
   terminals — another reason Berth's terminals are unnamed. Berth turns on
-  tmux's `set-titles` for its sessions with the session name prefixed by the
+  tmux's `set-titles` for its sessions with the Berth session name prefixed by the
   state glyph (iTerm2 clients get the name alone, §7.4), and the layout makes tab titles use `${sequence}`, so a tab
   reads like "● work" and follows its session state. The layout leaves
   `terminal.integrated.tabs.description` alone: `${progress}` resolves to
@@ -1578,13 +1662,13 @@ name/title/task text is suppressed. Cards use at most
   notification alone. Helper success never removes the session action and is not
   proof of OS delivery. Foreground suppression still applies to new events.
 - **Diagnose Problems.** A host-native command lists core health findings: missing
-  directories/executables, missing hooks, unbound/conflicting conversations and
+  directories/executables, missing hooks, unbound/conflicting agent sessions and
   unconfirmed/failed recovery. Selecting a hook finding offers that agent's
   existing installer; a session finding opens its terminal when available.
   An inspection failure is an error, not an empty healthy result. A clean
   configuration report makes no claim that every agent version was validated.
   It reports the resolved configured CLI version separately from hook-file health,
-  native trust, conversation binding and recovery acknowledgement. A PATH version
+  native trust, agent session binding and recovery acknowledgement. A PATH version
   describes the configured launcher, not an already-running process. Custom
   launch/resume templates are not executed for inspection and remain unverified.
   Executable lookup skips non-executable files and directories on PATH, follows
@@ -1607,9 +1691,9 @@ name/title/task text is suppressed. Cards use at most
   checked 2026-11-01. Later dates do not certify runtime delivery. Other agents
   without a verified incompatibility bound remain explicitly unverified.
 - **Missing hooks.** The first time a window sees a session whose agent has
-  no hooks installed, it explains that lifecycle updates and future conversation
+  no hooks installed, it explains that lifecycle updates and future agent session
   binding may be unavailable. An already bound ID is retained; missing hooks
-  do not mean a new conversation will be started. Offer *Install*, *Not now*
+  do not mean a new agent session will be started. Offer *Install*, *Not now*
   and *Don't ask again* per agent, plus *Install Agent Hooks* in the context
   menu. The installer uses the bundled CLI and persistent host runtime described
   below, independent of a global npm installation or the shell PATH.
@@ -1711,7 +1795,7 @@ name/title/task text is suppressed. Cards use at most
   these fields and reports an actionable error; creating a terminal is not
   attachment acknowledgement. Opening or focusing a terminal never disposes
   the previous terminal; only a failed newly created terminal is cleaned up.
-  Rename explains refused characters while the name is typed and runs
+  Rename runs
   outside the editor event loop. The core validates the new name, updates tmux and immediately writes a snapshot
   before updating host references and unread keys. Snapshot failure rolls the
   tmux name back and reports failure. A collision leaves both sessions intact.
@@ -1769,7 +1853,7 @@ snapshot and configuration locations. Missing directories are normal when their
 nearest existing parent is writable; inaccessible paths are actionable failures.
 macOS Perl availability affects recovery inspection, not basic session use.
 Report `lsof` and `sqlite3` as optional capabilities: their absence limits passive
-Codex conversation discovery and native state lookup, respectively. Explain the
+Codex agent session discovery and native state lookup, respectively. Explain the
 effect in diagnostics without blocking session use or prompting at startup.
 
 The VS Code extension uses its bundled core and editor runtime; neither a global
@@ -1791,7 +1875,7 @@ says so. Diagnose Problems reports the state and offers installation or update.
 Users are not expected to learn hook setup from documentation. The extension
 offers missing setup when it starts to matter: once startup and its own first-run
 prompts finish, for agents running in live sessions; and right after the user
-creates an agent session. One notification lists the missing items — agent hooks
+creates a session running an agent. One notification lists the missing items — agent hooks
 that are missing, unusable or run another Berth installation, tmux hooks that
 are absent or run another Berth installation, and an installed iTerm2 AutoLaunch
 script that runs another or a removed Berth installation — and **Set Up…** installs
@@ -1828,7 +1912,7 @@ and reports its result once. Optional layout creation is separate from basic use
 A blocked recovery explains the exact prerequisite when requested; missing evidence
 on a running session is not an immediate incident.
 
-A producer-verified lifecycle event carrying the already-bound conversation ID may
+A producer-verified lifecycle event carrying the already-bound agent session ID may
 automatically fill a missing profile from that producer's environment, record its
 process identity and clear the corresponding verification warning. Preserve an
 existing profile; a different ID or unverified event cannot perform this migration.
@@ -1866,7 +1950,7 @@ binding. Working/waiting/finished state remains independent of both.
 
 After iTerm2 quits — normally or by crashing — or the machine restarts, the
 user gets back the same windows, tabs and split panes, and every pane is back
-in the agent session it was showing, with that agent's conversation resumed.
+in the session running an agent it was showing, with that agent's session resumed.
 
 That is all Berth does in iTerm2. It has no session list in iTerm2, no layout
 model of its own, and never opens tabs for sessions that were not showing.
@@ -1880,7 +1964,7 @@ Berth only fills the gaps between capabilities that already exist.
 |---|---|
 | Windows, tabs, split panes and their sizes | iTerm2 window restoration |
 | Agent processes surviving an iTerm2 quit or crash | tmux |
-| Rebuilding sessions after a reboot, resuming conversations | Berth core (`ensure`, §5.4) |
+| Rebuilding sessions after a reboot, resuming agent sessions | Berth core (`ensure`, §5.4) |
 | Remembering which session each pane showed | Berth: a user variable on the pane (§7.3) |
 | Putting each restored pane back in its session | Berth's AutoLaunch script (§7.3) |
 | Starting sessions | the user's launcher, unchanged |
@@ -1913,7 +1997,7 @@ these sessions Berth writes the state itself.
    runs when iTerm2 starts, after iTerm2 has restored its windows. For every
    pane whose `user.berthSession` is set and which is not attached to tmux,
    it runs `berth iterm2 reattach <name>`: the core rebuilds the session if it
-   is missing (resuming its conversation) and prints the attach command, which
+   is missing (resuming its agent session) and prints the attach command, which
    the script sends to the pane's shell. Before restoring any pane, the adapter
    records the ttys already running tmux in this iTerm2 instance. The core checks
    these ttys against the target session's live clients and defers automatic
@@ -1972,7 +2056,7 @@ A pane's record says what the session it shows is doing, or is empty:
   already attached again is left to that attachment.
 
 The record is the one place an iTerm2 tab shows state: the tmux title Berth
-sets (§6) is expanded per client and carries the session name alone for iTerm2
+sets (§6) is expanded per client and carries the Berth session name alone for iTerm2
 clients, and presenting state to an iTerm2 client sets that title again, so a
 session titled by an earlier Berth follows.
 
@@ -2007,11 +2091,11 @@ documentation (sources below, read 2026-10-30) and has not been run against
 the CLI by Berth. "cmux" means cmux integrates the same interface (commit
 `6bb44996`, read 2026-10-30).
 
-| Agent | Launch | Resume | Conversation id source | Status |
+| Agent | Launch | Resume | Agent session id source | Status |
 |---|---|---|---|---|
 | Claude Code | `claude`, with `--name {name}` for a name the user chose | `claude --resume {id}` | `SessionStart` hook (`~/.claude/settings.json`) | Help and native fixture 2.1.310 |
-| Codex CLI | `codex` | `codex resume {id}` (id or session name) | `SessionStart` hook (`~/.codex/hooks.json`) | Help 0.166.0; native fixtures 0.162.1 and 0.166.0 |
-| Gemini CLI | `gemini` | `gemini --resume {id}` | `SessionStart` hook (`~/.gemini/settings.json`) | Docs; native fixture 0.66.0 |
+| Codex CLI | `codex` | `codex resume {id}` (id or Berth session name) | `SessionStart` hook (`~/.codex/hooks.json`) | Help 0.166.0; native fixtures 0.162.1 and 0.166.0 |
+| Antigravity CLI | `agy` | `agy --conversation {id}`, in the folder the conversation belongs to | `SessionStart` hook (`~/.gemini/config/hooks.json`), `rootConversationId` | Docs and help 1.5.27; one native print-mode run recorded the events and their fields. No isolated fixture yet |
 | OpenCode | `opencode` | `opencode --session {id}` | `session.created` / `session.updated` events via a plugin (`~/.config/opencode/plugins/berth.js`) | Docs; cmux; native fixture 1.19.5 |
 | GitHub Copilot CLI | `copilot` | `copilot --resume={id}` | `sessionStart` hook (`~/.copilot/hooks/berth.json`) | Docs; cmux; native fixture 1.0.105 |
 | Cursor CLI | `cursor-agent` | `cursor-agent --resume {id}` | `sessionStart` hook (`~/.cursor/hooks.json`) | Help 2025.09.12; lifecycle hooks added 2026-01-16; native version acceptance pending |
@@ -2049,12 +2133,13 @@ Agent-specific limits:
   recovery remains unconfirmed. Process existence and stored history alone are
   insufficient acknowledgement.
 - An OpenCode session spawns child sessions for subagents; the plugin ignores
-  sessions with a parent on creation and update, so the conversation id stays the
+  sessions with a parent on creation and update, so the agent session id stays the
   one the user resumes.
 
 Sources: [Claude Code hooks](https://docs.anthropic.com/en/docs/claude-code/hooks),
-[Gemini CLI hooks](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/index.md),
-[Gemini CLI sessions](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/session-management.md),
+[Antigravity hooks](https://antigravity.google/docs/hooks/),
+[Antigravity CLI conversations](https://antigravity.google/docs/cli/conversations/),
+[Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) (Gemini CLI stopped serving individual accounts on 2026-06-18; Berth supports its successor only),
 [OpenCode plugins](https://opencode.ai/docs/plugins/),
 [OpenCode CLI](https://opencode.ai/docs/cli/),
 [Copilot CLI hooks](https://github.com/github/docs/blob/main/content/copilot/reference/hooks-reference.md),
@@ -2084,9 +2169,9 @@ filling its row and passing the adapter tests; no change elsewhere.
 - Passive discovery has no network access. User-approved dependency installation
   delegates downloads to the existing package manager; Berth reads local files
   and talks to tmux for session discovery.
-- What describes a conversation (its title, warnings drawn from its transcript,
-  recovery confirmation) is kept by conversation ID; what describes a session
-  (its terminal, pane and address) is kept by session ID. Nothing is kept by
+- What describes an agent session (its title, warnings drawn from its transcript,
+  recovery confirmation) is kept by agent session ID; what describes a session
+  (its terminal, pane and address) is kept by Berth session ID. Nothing is kept by
   name (§4.4).
 - Snapshot data stays out of repositories.
 
@@ -2145,7 +2230,7 @@ Checked 2026-10-25.
   daemon keeps agent processes alive after the app quits, not across a reboot.
   It lists live agents only in its own terminals, starts them from its agent
   picker with permission-bypass flags by default, and resumes recorded
-  conversations by ID from each CLI's on-disk history. Agent state comes from
+  agent sessions by ID from each CLI's on-disk history. Agent state comes from
   per-agent hooks, with OSC 7501 as the fallback (§12). No editor integration
   beyond opening a folder in an external editor. Nothing is taken from it.
 
@@ -2162,7 +2247,7 @@ These are delivery areas; current acceptance and gaps are tracked in the
 
 1. **Core + baseline adapters.** `ls`, `new`, `stamp`, `snapshot`, `ensure`,
    `restore` and hooks for the adapters in §8. Recovery requires a verified
-   conversation and profile; an unknown identity is not replaced with a new chat.
+   agent session and profile; an unknown identity is not replaced with a new chat.
 2. **VS Code frontend.** Session view, actions, startup reopen, layout preset.
 3. **iTerm2 frontend** (§7).
 4. **Public distribution.** Licensed source, reviewed public history and
@@ -2184,7 +2269,7 @@ These are delivery areas; current acceptance and gaps are tracked in the
   `pane_program_state`, `pane_program_name` and `pane_program_message`
   ([issue 5713](https://github.com/tmux/tmux/issues/5713); read 2026-12-04, not
   in release 3.8). Reading a pane format fits passive discovery (§2.1, §9). It
-  carries no conversation ID, so binding still needs hooks or native evidence,
+  carries no agent session ID, so binding still needs hooks or native evidence,
   and tmux drops the `blocked` reason. Evaluate when a tmux release ships it:
   compare `pane_program_state` with hook-written `@berth_state` on live agents
   before any use.
@@ -2206,12 +2291,12 @@ The next complete release must satisfy the install → discover/start → identi
 implementation state; these requirements are the target contract, not a claim
 that the current candidate already conforms.
 
-- One managed row binds one independent agent producer to one exact conversation.
+- One managed row binds one independent agent producer to one exact agent session.
   Conflicting producers remain attachable but cannot silently overwrite or guess
   the recovery binding. Stale events do not replace current identity or state.
 - A recovery request is distinct from confirmed recovery. Failure and unavailable
   confirmation remain visible with a relevant next action. Missing binding never
-  silently substitutes an unrelated or newly created conversation.
+  silently substitutes an unrelated or newly created agent session.
 - User actions commit unread, owner and persistence changes after successful
   completion. Rename updates all references; failed actions preserve prior state.
   Terminal close/detach, process termination and forgetting have distinct scopes.
@@ -2257,7 +2342,7 @@ unchanged origin/owner or taking another full snapshot. If workspace ownership
 changed while the terminal was opening, the normal ownership update still runs.
 Terminal open/close events also request a separate, coalesced read of known
 sessions. This read uses tmux and saved closure evidence without waiting for agent
-discovery, native conversation inspection or Git branches. It updates membership
+discovery, native agent session inspection or Git branches. It updates membership
 and connections, preserving previously sampled activity until full inspection
 finishes; it does not emit activity notifications. Closing a terminal alone never
 removes a surviving tmux session or its recovery record. Results predating a
@@ -2268,5 +2353,5 @@ Codex title lookup searches its index once for the requested bound IDs and uses
 one read-only SQLite query for remaining IDs, rather than spawning a query per
 row. Unchanged JSONL sources reuse derived cached title results.
 Optional inspection commands have time and output limits. Failure leaves a title
-unknown; it never selects a different conversation. Adapter command support,
+unknown; it never selects a different agent session. Adapter command support,
 hook acknowledgement support and live-version verification remain distinct.

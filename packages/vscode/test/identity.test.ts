@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { SessionRow } from '@berthdev/berth';
 import { rowView } from '../src/model.js';
 
-const row: SessionRow = { name: 'job-2', agent: 'codex', managed: true, cwd: '/workspace/product', conversation: 'exact-id', conversationTitle: 'Fix search', origin: 'iterm2', state: 'working', note: '', topic: '', hooks: 'installed', live: true, attachedClients: 2, connections: [
+const row: SessionRow = { name: 'job-2', agent: 'codex', managed: true, cwd: '/workspace/product', agentSessionId: 'exact-id', agentSessionName: 'Fix search', origin: 'iterm2', state: 'working', note: '', topic: '', hooks: 'installed', live: true, attachedClients: 2, connections: [
   { pid: 30, ancestors: [30, 20], terminal: '/dev/ttys1', application: 'VS Code' },
   { pid: 50, ancestors: [50, 40], terminal: '/dev/ttys2', application: 'iTerm2' },
 ] };
@@ -13,8 +13,8 @@ test('manual local attachment and remote clients are both visible', () => {
   const view = rowView(row, input);
   assert.equal(view.details, 'VS Code · This window +1');
   assert.ok(view.hover.some((line) => line.text.includes('iTerm2')));
-  assert.ok(view.hover.some((line) => line.text === 'Conversation: Fix search'));
-  assert.ok(view.hover.some((line) => line.text === 'Conversation ID: exact-id'));
+  assert.ok(view.hover.some((line) => line.text === 'Agent session: Fix search'));
+  assert.ok(view.hover.some((line) => line.text === 'Agent session ID: exact-id'));
   assert.equal(view.name, 'job-2');
   assert.equal(view.location.hostApplication, 'VS Code');
   assert.equal(view.location.currentWindow, true);
@@ -81,12 +81,12 @@ test('working suppresses old unread decoration while retaining the read marker',
 
 
 test('Visible terminal preview is a live-only fallback with explicit hover provenance', () => {
-  const previewRow = { ...row, topic: '', conversationTitle: '', terminalPreview: 'Visible question' };
+  const previewRow = { ...row, topic: '', agentSessionName: '', terminalPreview: 'Visible question' };
   const view = rowView(previewRow, input);
   assert.equal(view.subtitle, 'Visible question');
   assert.ok(view.hover.some(line => line.text === 'Visible terminal prompt: Visible question'));
   assert.equal(rowView({ ...previewRow, topic: 'Verified task' }, input).subtitle, 'Verified task');
-  assert.equal(rowView({ ...previewRow, conversationTitle: 'Verified title' }, input).subtitle, 'Verified title');
+  assert.equal(rowView({ ...previewRow, agentSessionName: 'Verified title' }, input).subtitle, 'Verified title');
   assert.equal(rowView({ ...previewRow, live: false }, input).subtitle, '');
 });
 

@@ -114,7 +114,8 @@ test('keyboard: focus description, Tab entry, selection, Shift+Tab return and Es
 });
 
 test('long content: full path, wrapping, internal scrolling, narrow width and resize', async ({ page }, info) => {
-  const f = await load(page, 'width=240&height=320');
+  // The filter field above the list takes about 30px; these frames allow for it.
+  const f = await load(page, 'width=240&height=350');
   await f.locator('body').evaluate(() => {
     const m = structuredClone(fixture), row = m.groups[0].rows.find(r => r.name === '03-session');
     row.hover[0].text = 'long-session-name-without-breaks-'.repeat(4);
@@ -126,7 +127,7 @@ test('long content: full path, wrapping, internal scrolling, narrow width and re
   await enter(page,f,row);
   const overflow = await f.getByRole('dialog').evaluate(el => ({width:el.clientWidth,scrollWidth:el.scrollWidth,bottom:el.getBoundingClientRect().bottom}));
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.width);
-  expect(overflow.bottom).toBeLessThanOrEqual(313);
+  expect(overflow.bottom).toBeLessThanOrEqual(343);
   await f.locator('.hover-content').evaluate(el => {el.scrollTop=el.scrollHeight;});
   await page.clock.runFor(250);
   await expect(f.getByRole('dialog')).toBeVisible();
@@ -134,10 +135,10 @@ test('long content: full path, wrapping, internal scrolling, narrow width and re
   await f.locator('.hover-line.path .text').scrollIntoViewIfNeeded();
   await expect(f.locator('.hover-line.path .text')).toBeInViewport();
   await page.locator('iframe').screenshot({path:info.outputPath('long-content.png')});
-  await page.locator('iframe').evaluate(el => {el.style.width='160px';el.style.height='220px';});
+  await page.locator('iframe').evaluate(el => {el.style.width='160px';el.style.height='250px';});
   await page.clock.runFor(100);
   await expect.poll(async () => { const box = await f.getByRole('dialog').boundingBox(); return box.x + box.width; }).toBeLessThanOrEqual(153);
-  await expect.poll(async () => { const box = await f.getByRole('dialog').boundingBox(); return box.y + box.height; }).toBeLessThanOrEqual(213);
+  await expect.poll(async () => { const box = await f.getByRole('dialog').boundingBox(); return box.y + box.height; }).toBeLessThanOrEqual(243);
   expect(await f.locator('.hover-content').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   const overlap = await f.getByRole('dialog').evaluate(el => {const close = el.querySelector('.hover-close').getBoundingClientRect();return [...el.querySelectorAll('.text')].some(text => text.getBoundingClientRect().right > close.left);});
   expect(overlap).toBe(false);
@@ -209,7 +210,7 @@ test('rapid switching, folder details and outside click keep the correct owner',
 });
 
 test('selection remains on its session across insertion and reordering', async ({ page }) => {
-  const f=await load(page);await showAll(f);const row=await open(page,f);await enter(page,f,row);
+  const f=await load(page,'height=590');await showAll(f);const row=await open(page,f);await enter(page,f,row);
   await f.locator('.hover-line.path .text').dblclick();
   await f.locator('body').evaluate(()=>{const m=structuredClone(fixture);m.groups[0].rows=m.groups[0].rows.toReversed();sendModel(m);});
   await expect(f.getByRole('dialog')).toContainText('03-session');
@@ -223,7 +224,7 @@ test('content variants show relevant state and warnings, with literal untrusted 
     await f.locator('body').evaluate((element,name)=>sendModel(variants[name]),variant);
     await open(page,f);
     const dialog=f.getByRole('dialog');
-    if(variant==='shell') await expect(dialog).not.toContainText('Conversation not bound');
+    if(variant==='shell') await expect(dialog).not.toContainText('Agent session not bound');
     if(variant==='missing') await expect(dialog).toContainText('hooks are not installed');
     if(variant==='codexTrust') await expect(dialog).toContainText('Codex manages hook trust in /hooks');
     if(variant==='broken') await expect(dialog).toContainText('hooks are incomplete');

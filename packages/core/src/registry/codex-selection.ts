@@ -13,7 +13,7 @@ import { nameCollision } from '../snapshot/identity.js';
 import { BINDING_UNVERIFIED, processes, sessionProducers, type Detected } from './discover.js';
 import { sameNativeCandidate } from './native-state.js';
 
-export const CODEX_SELECTION_UNKNOWN = 'The current Codex conversation is not verified. Exact recovery is suspended until its native session ID is visible.';
+export const CODEX_SELECTION_UNKNOWN = 'The current Codex session is not verified. Exact recovery is suspended until its native session ID is visible.';
 interface Observation {
   session: LiveSession;
   producer: Detected & { pane: string; cwd: string };
@@ -37,7 +37,7 @@ function observe(ctx: Context): Observation[] {
       || (session.meta.producerLifetime && lifetime !== session.meta.producerLifetime)) return [];
     const viewport = ctx.tmux.run(['capture-pane', '-p', '-S', '0', '-t', producer.pane], true);
     if (!viewport.ok) return []; // Failed queries are not evidence that selection changed.
-    const selected = codexScreen(viewport.stdout)?.conversationCandidate;
+    const selected = codexScreen(viewport.stdout)?.agentSessionCandidate;
     if (!selected && !session.meta.nativeCodexSelection) return [];
     const runtime = selected ? codexRuntime(producer.pid) : undefined;
     const root = runtime && codexNativeRoot(runtime.pid, runtime.lifetime);
@@ -60,15 +60,15 @@ function metadata(ctx: Context, o: Observation, working: boolean): SessionMeta |
       ...(m.state === 'waiting' ? {} : { state: '', note: '' }), topic: '' } : undefined;
   }
   const recovering = !!m.recovery && m.recovery !== 'confirmed';
-  if (recovering && m.conversation !== r.id) return {
-    recovery: 'failed', recoveryDetail: 'Agent opened a different conversation. The expected ID was preserved.',
+  if (recovering && m.agentSessionId !== r.id) return {
+    recovery: 'failed', recoveryDetail: 'Agent opened a different agent session. The expected ID was preserved.',
   };
-  if (!m.producerLifetime && m.conversation && m.conversation !== r.id && !recovering) return undefined;
-  const changed = m.conversation !== r.id;
+  if (!m.producerLifetime && m.agentSessionId && m.agentSessionId !== r.id && !recovering) return undefined;
+  const changed = m.agentSessionId !== r.id;
   const selection = JSON.stringify({ id: r.id, root: r.root, revision: r.revision });
   const state = m.state === 'waiting' && !changed ? 'waiting' : working ? 'working' : r.state;
   return {
-    conversation: r.id, bindingIssue: '', nativeCodexSelection: selection,
+    agentSessionId: r.id, bindingIssue: '', nativeCodexSelection: selection,
     producerPane: o.producer.pane, producerLifetime: o.lifetime,
     profile: m.profile || JSON.stringify(captureProfile('codex', { ...ctx.env, CODEX_HOME: r.root })),
     ...(r.topic !== undefined ? { topic: r.topic } : changed ? { topic: '' } : {}),
@@ -96,7 +96,7 @@ export function reconcileCodexSelection(ctx: Context): void {
       const viewport = ctx.tmux.run(['capture-pane', '-p', '-S', '0', '-t', o.producer.pane], true);
       if (!viewport.ok) continue;
       const screen = codexScreen(viewport.stdout);
-      if (screen?.conversationCandidate !== o.selected) continue;
+      if (screen?.agentSessionCandidate !== o.selected) continue;
       if (o.record && codexRevision(o.record.file) !== o.record.revision) continue;
       const patch = metadata(ctx, o, screen?.working === true);
       if (!patch) continue;
@@ -105,7 +105,7 @@ export function reconcileCodexSelection(ctx: Context): void {
       const delta = Object.fromEntries(entries) as SessionMeta;
       ctx.tmux.setMeta(current.name, delta);
       if (delta.state !== undefined) presentState(ctx.tmux, current.name, delta.state, { note: delta.note });
-      identityChanged ||= entries.some(([key]) => ['conversation', 'profile', 'bindingIssue', 'recovery'].includes(key));
+      identityChanged ||= entries.some(([key]) => ['agentSessionId', 'profile', 'bindingIssue', 'recovery'].includes(key));
     }
     if (identityChanged) snapshotQuietly(ctx);
   });

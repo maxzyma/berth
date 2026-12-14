@@ -28,8 +28,8 @@ test('a stopped row reports a missing folder; a usable one reports nothing', t =
   const ctx = sb.ctx();
   const present = sb.makeDir('present');
   ctx.store.write([
-    { name: 'kept', agent: 'shell', cwd: present, argv: '', conversation: '', origin: 'none' },
-    { name: 'moved', agent: 'shell', cwd: `${sb.root}/gone`, argv: '', conversation: '', origin: 'none' },
+    { name: 'kept', agent: 'shell', cwd: present, argv: '', agentSessionId: '', origin: 'none' },
+    { name: 'moved', agent: 'shell', cwd: `${sb.root}/gone`, argv: '', agentSessionId: '', origin: 'none' },
   ], {});
   const rows = new Map(list(ctx).map((row) => [row.name, row]));
   assert.equal(rows.get('moved')?.cwdMissing, true);

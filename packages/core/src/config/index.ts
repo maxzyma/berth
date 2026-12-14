@@ -21,7 +21,7 @@ export interface BerthConfig {
   scrollbackLines: number;
   retention: number;
   agents: Record<string, AgentOverride>;
-  /** Release switch: rows carry the conversation title and state is kept by session ID (spec §4.4). */
+  /** Release switch: rows carry the agent session name and state is kept by session ID (spec §4.4). */
   unifiedNames: boolean;
   /** Manage sessions found running an agent without being stamped (spec §4.3). */
   autoAdopt: boolean;

@@ -14,7 +14,7 @@ import { usePreparedLayout, finishPreparedLayout } from './profileSetup.js';
 import { recoveryCheckItems } from './recoveryCheck.js';
 import { LayoutStore } from './layoutStore.js';
 import { Controller } from './controller.js';
-import { compareFolders, folderLabel, sessionChoices, defaultFolder, explorerTarget, launcherPicksAgent, orderAgents, placed, familyOf, sessionNameProblem, type Place } from './model.js';
+import { withReadiness, compareFolders, folderLabel, sessionChoices, defaultFolder, explorerTarget, launcherPicksAgent, orderAgents, placed, familyOf, sessionNameProblem, type Place, type TreeView } from './model.js';
 import { applyGroupOrder, moveGroup, savedGroupOrder, shiftGroup } from './groupOrder.js';
 import { reminderChoices } from './reminders.js';
 import type { MenuContext } from './view/protocol.js';
@@ -146,12 +146,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await context.globalState.update(HANDOFF, undefined);
     }
   };
+  let showing: Promise<unknown> = Promise.resolve();
   const view = new SessionsView(context.extensionUri, (message) => {
     if (message.type === 'checkRecovery' && typeof message.session === 'string') void vscode.commands.executeCommand('berth.checkRecovery', { session: message.session });
-    if (message.type === 'show') void show(message.session).then(() => refresh()).catch(report);
+    if (message.type === 'rename' && typeof message.session === 'string' && typeof message.to === 'string') void renameTo(message.session, message.to);
+    if (message.type === 'validateName' && typeof message.value === 'string') view.post({ type: 'nameProblem', value: message.value, problem: sessionNameProblem(message.value) ?? '' });
+    if (message.type === 'acceptOffer') {
+      const offer = offers.get(message.session);
+      offers.delete(message.session);
+      if (offer) controller.sendAgentLine(message.session, offer.agent, offer.line);
+    }
+    if (message.type === 'recoveryAction' && typeof message.session === 'string') void repair(message.session, message.action).catch(report);
+    if (message.type === 'show') showing = show(message.session).then(() => refresh()).catch(report);
+    // The first click of a double-click shows the terminal, which takes focus; the field opened by the second takes it back.
+    if (message.type === 'focusView') void showing.then(() => view.focus());
     if (message.type === 'ready' || message.type === 'retry') void refresh();
     if (message.type === 'new') void vscode.commands.executeCommand('berth.new');
-    if (message.type === 'newIn') void startSession(message.cwd);
+    if (message.type === 'newIn') void startSession(message.cwd, { agent: message.agent, inPlace: true });
+    if (message.type === 'detailsVisibility' && !message.visible && readiness) { readiness = undefined; renderLocal(); }
     if (message.type === 'detailsVisibility') void vscode.commands.executeCommand('setContext', 'berth.detailsVisible', message.visible);
     if (message.type === 'moveGroup') reorderGroups((shown, saved) => moveGroup(shown, saved, message.cwd, message.target, message.after));
     if (message.type === 'shiftGroup') reorderGroups((shown, saved) => shiftGroup(shown, saved, message.cwd, message.delta));
@@ -204,7 +216,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let refreshTask: Promise<void> | undefined;
   let refreshAgain = false;
   let terminalRevision = 0;
-  const renderLocal = () => view.update(controller.tree());
+  /** Readiness findings shown in one session's details until they close (spec §6). */
+  let readiness: { session: string; items: ReturnType<typeof recoveryCheckItems> } | undefined;
+  const shownTree = (tree: TreeView) => readiness ? withReadiness(tree, readiness.session, readiness.items) : tree;
+  const renderLocal = () => view.update(shownTree(controller.tree()));
   // Folder group order is saved per workspace (spec §6).
   const groupOrder = () => savedGroupOrder(context.workspaceState.get(GROUP_ORDER));
   host.groupOrder = groupOrder;
@@ -237,7 +252,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           if (revision !== terminalRevision) { knownAgain = true; continue; }
           if (sequence < publishedSequence) continue;
           publishedSequence = sequence;
-          view.update(controller.acceptKnownSessions(rows));
+          view.update(shownTree(controller.acceptKnownSessions(rows)));
         } catch (error) {
           view.message = `Berth: ${(error as Error).message}`;
         }
@@ -280,7 +295,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           if (sequence < publishedSequence) { refreshAgain = true; continue; }
           publishedSequence = sequence;
           const { tree: model } = controller.acceptInventory(sample.rows, sample.branches);
-          view.update(model);
+          view.update(shownTree(model));
           view.message = undefined;
           view.title = model.groups.length === 1 && model.groups[0].place === 'workspace' ? [model.groups[0].label, model.groups[0].branch].filter(Boolean).join(' · ') : undefined;
           view.badge = model.waiting;
@@ -322,22 +337,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const findings = await sampleDoctor(cli, ctx.env);
     const row = (await sampleSessions(cli, ctx.env)).find(row => row.name === name);
     if (!row) throw new Error('Session no longer exists. Refresh the list.');
-    const picked = await vscode.window.showQuickPick(recoveryCheckItems(row, findings), {
-      title: `Recovery readiness: ${called(name)}`, matchOnDetail: true,
-      placeHolder: 'Review the findings. Select a repair action where available.',
-    });
-    if (picked?.action === 'hooks' && row.profile) await installHooks(row.agent, row.profile);
-    else if (picked?.action === 'inspect' && ctx.tmux.hasSession(name)) await controller.show(name);
-    else if (picked?.action && ['profile', 'options', 'folder'].includes(picked.action)) {
-      const commands = { profile: 'berth.recoveryProfile', options: 'berth.recoveryOptions', folder: 'berth.recoveryFolder' };
-      await vscode.commands.executeCommand(commands[picked.action as keyof typeof commands], { session: name, resumeAfterRepair: false });
-    }
+    readiness = { session: name, items: recoveryCheckItems(row, findings) };
+    renderLocal();
+    view.post({ type: 'openDetails', session: name });
   }));
+  const repair = async (name: string, action: string) => {
+    const row = controller.row(name);
+    if (action === 'hooks' && row?.profile) await installHooks(row.agent, row.profile);
+    else if (action === 'inspect' && ctx.tmux.hasSession(name)) await controller.show(name);
+    else if (action === 'profile' || action === 'options' || action === 'folder') {
+      const commands = { profile: 'berth.recoveryProfile', options: 'berth.recoveryOptions', folder: 'berth.recoveryFolder' };
+      await vscode.commands.executeCommand(commands[action], { session: name, resumeAfterRepair: false });
+    }
+    refresh();
+  };
   const sessionDiagnostics = async () => {
     try {
       const findings = await sampleDoctor(context.asAbsolutePath('dist/cli.mjs'), ctx.env);
       if (!findings.length) {
-        void vscode.window.showInformationMessage('Berth: no configuration problems detected. Conversation recovery is confirmed separately by each agent.');
+        void vscode.window.showInformationMessage('Berth: no configuration problems detected. Agent session recovery is confirmed separately by each agent.');
         return;
       }
       const chosen = await vscode.window.showQuickPick(findings.map((finding) => ({
@@ -403,7 +421,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     try {
       const choices = sampleSessions(context.asAbsolutePath('dist/cli.mjs'), ctx.env).then(sessionChoices);
       const chosen = await vscode.window.showQuickPick(choices, {
-        title: 'Find a Session', placeHolder: 'Search name, conversation or folder',
+        title: 'Find a Session', placeHolder: 'Search name, agent session or folder',
         matchOnDescription: true, matchOnDetail: true,
       });
       if (chosen) await controller.show(chosen.session);
@@ -422,21 +440,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   });
   command('berth.detach', guarded((name) => controller.detach(name)));
-  command('berth.rename', guarded(async (name) => {
-    // A generated title is not a name to start from.
-    const to = await vscode.window.showInputBox({ prompt: `Rename ${called(name)}`, value: controller.row(name)?.labelGenerated ? name : called(name), validateInput: sessionNameProblem });
+  command('berth.copyName', guarded((name) => vscode.env.clipboard.writeText(name)));
+  // Rename is edited in the row (spec §6); the command only starts the edit.
+  command('berth.rename', guarded((name) => view.post({ type: 'rename', session: name })));
+  /** Command naming offered under a renamed row (spec §4.2.1), by session name. */
+  const offers = new Map<string, { agent: string; line: string }>();
+  const renameTo = async (name: string, to: string) => {
     if (!to || to === name) return;
-    await controller.rename(name, to);
-    // Command naming (spec §4.2.1): only for agents without a terminal-free path, typed after the user confirms.
+    try {
+      await controller.rename(name, to);
+    } catch (error) {
+      view.post({ type: 'rename', session: name, value: to, problem: (error as Error).message });
+      return;
+    }
+    offers.delete(name);
+    // Only for agents without a terminal-free path, typed after the user confirms.
     const row = controller.row(to);
     const adapter = row?.live ? ADAPTERS.find(a => a.id === row.agent) : undefined;
     const line = adapter && renameCommand(adapter.id, versionInspector(ctx.env)(adapter, row?.cwd).version, to);
+    refresh();
     if (!adapter || !line) return;
-    const send = await vscode.window.showInformationMessage(
-      `${adapter.displayName} in ${to} keeps its old session name. Type "${line}" into it now? Text already typed there would be combined with it.`,
-      'Type Command');
-    if (send) controller.sendAgentLine(to, adapter.id, line);
-  }));
+    offers.set(to, { agent: adapter.id, line });
+    view.post({ type: 'offer', session: to, action: 'Type Command',
+      text: `${adapter.displayName} keeps its old session name. Type "${line}" into it? Text already typed there would be combined with it.` });
+  };
   command('berth.recoveryFolder', guarded(async (name, arg) => {
     const chosen = await vscode.window.showOpenDialog({ title: `Choose recovery folder for ${called(name)}`, canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Use Folder' });
     if (!chosen?.[0]) return;
@@ -461,7 +488,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if ((arg as { resumeAfterRepair?: boolean } | undefined)?.resumeAfterRepair !== false) await controller.show(name);
   }));
   command('berth.retryRecovery', guarded(async (name) => {
-    const choice = await vscode.window.showWarningMessage(`Retry recovery for ${called(name)}? This ends the current attempt and resumes its saved conversation ID.`, { modal: true }, 'Retry Recovery');
+    const choice = await vscode.window.showWarningMessage(`Retry recovery for ${called(name)}? This ends the current attempt and resumes its saved agent session ID.`, { modal: true }, 'Retry Recovery');
     if (choice === 'Retry Recovery') await controller.retryRecovery(name);
   }));
   command('berth.kill', guarded(async (name) => {
@@ -469,15 +496,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (ok === 'Kill') controller.kill(name);
   }));
   const launcher = () => vscode.workspace.getConfiguration('berth').get<string>('customLauncher', '');
-  const pickAgent = async (forNewSession = false) => {
+  const agentChoices = (forNewSession: boolean) => {
     const custom = forNewSession ? launcher() : '';
     const via = custom ? ` · ${custom.trim().split(/\s+/)[0].split('/').pop()}` : '';
-    return (await vscode.window.showQuickPick(
-      orderAgents(ADAPTERS, vscode.workspace.getConfiguration('berth').get<string[]>('newSession.order', [])).map((a) => ({
-        label: a.displayName,
-        description: a.id === 'shell' ? a.id : `${a.id}${via}`,
-        id: a.id,
-      })),
+    return orderAgents(ADAPTERS, vscode.workspace.getConfiguration('berth').get<string[]>('newSession.order', [])).map((a) => ({
+      label: a.displayName,
+      description: a.id === 'shell' ? a.id : `${a.id}${via}`,
+      id: a.id,
+    }));
+  };
+  const pickAgent = async (forNewSession = false) => {
+    const custom = forNewSession ? launcher() : '';
+    return (await vscode.window.showQuickPick(agentChoices(forNewSession),
       { placeHolder: custom ? 'Agent — agents start with your launcher, a shell with Berth' : 'Agent' },
     ))?.id;
   };
@@ -485,10 +515,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   command('berth.markUnread', guarded((name) => controller.markUnread(name)));
   command('berth.pin', guarded((name) => controller.pin(name)));
   command('berth.unpin', guarded((name) => controller.unpin(name)));
-  command('berth.remindLater', guarded(async (name) => {
-    const choice = await vscode.window.showQuickPick(reminderChoices(new Date()), { title: `Remind Me About ${called(name)}`, placeHolder: 'When should this session come back to your attention?' });
-    if (choice) controller.remind(name, choice.at);
-  }));
+  // One command per offered time: a context submenu cannot take arguments (spec §6).
+  for (const index of [0, 1, 2, 3]) command(`berth.remind.${index}`, guarded((name) => controller.remind(name, reminderChoices(new Date())[index].at)));
   command('berth.cancelReminder', guarded((name) => controller.cancelReminder(name)));
   command('berth.forget', guarded(async (name) => {
     const ok = await vscode.window.showWarningMessage(`Forget ${called(name)}? It will not be restored.`, { modal: true }, 'Forget');
@@ -527,15 +555,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const chosen = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
     return chosen?.[0]?.fsPath;
   };
-  const chooseSession = async (cwd: string | undefined) => {
+  const chooseSession = async (cwd: string | undefined, from: { agent?: string; inPlace?: boolean }) => {
     if (!cwd) return undefined;
     const custom = launcher();
-    const agent = launcherPicksAgent(custom) ? undefined : await pickAgent(true);
+    // A group's own action asks at that group; the view answers with the agent (spec §6).
+    if (from.inPlace && !from.agent && !launcherPicksAgent(custom)) {
+      view.post({ type: 'pickAgent', cwd, agents: agentChoices(true) });
+      return undefined;
+    }
+    const agent = launcherPicksAgent(custom) ? undefined : from.agent ?? await pickAgent(true);
     if (agent === undefined && !launcherPicksAgent(custom)) return undefined;
     return { agent, cwd, custom, workspaceFolders: folders() };
   };
-  const startSession = async (cwd: string | undefined) => {
-    const chosen = await chooseSession(cwd);
+  const startSession = async (cwd: string | undefined, from: { agent?: string; inPlace?: boolean } = {}) => {
+    const chosen = await chooseSession(cwd, from);
     if (!chosen) return;
     try {
       const options = { agent: chosen.agent, cwd: chosen.cwd, launcher: chosen.custom };
@@ -562,7 +595,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   command('berth.new', async () => startSession(defaultFolder(shownCwd(), folders()) ?? (await pickFolder())));
   command('berth.newChooseFolder', async () => startSession(await pickFolder()));
   command('berth.newInFolder', async (arg: unknown) => {
-    await startSession((arg as MenuContext | undefined)?.groupCwd ?? (await pickFolder()));
+    const cwd = (arg as MenuContext | undefined)?.groupCwd;
+    await startSession(cwd ?? (await pickFolder()), { inPlace: !!cwd });
   });
   const layoutStore = new LayoutStore(vscode.Uri.joinPath(context.globalStorageUri, 'layout.json').fsPath, () => ({
     schema: 1,

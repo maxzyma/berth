@@ -23,6 +23,8 @@ export interface HoverLine {
   copyValue?: string;
   copyLabel?: string;
   checkRecoveryFor?: string;
+  /** A repair this line offers, run for that session. */
+  recoveryAction?: { session: string; action: string };
 }
 
 /**
@@ -60,7 +62,7 @@ export interface RowView {
   reminder?: string;
   /** Installed hooks this live session no longer reports through (spec §4.2). */
   hooksSilent?: boolean;
-  /** Other live Berth sessions bound to the same agent conversation (spec §4.2). */
+  /** Other live Berth sessions bound to the same agent session (spec §4.2). */
   sharedWith?: string[];
   active?: boolean;
 }
@@ -272,7 +274,7 @@ export function shortPath(cwd: string, workspaceFolders: readonly string[], home
   return h && (target === h || target.startsWith(`${h}/`)) ? `~${target.slice(h.length)}` : target;
 }
 
-const HOOKS_MISSING = "This agent's Berth hooks are not installed. State updates and future conversation binding may be unavailable. Right-click → Install Agent Hooks.";
+const HOOKS_MISSING = "This agent's Berth hooks are not installed. State updates and future agent session binding may be unavailable. Right-click → Install Agent Hooks.";
 
 /** Context-menu tokens for the repair actions a stopped session needs now (spec §6). */
 function recoveryBlockers(row: SessionRow): string {
@@ -300,8 +302,8 @@ export function rowView(row: SessionRow, input: ViewInput): RowView {
     additional: Math.max(0, count - 1),
   };
   const connectionLines: HoverLine[] = locations.length
-    ? locations.map((location) => ({ icon: 'terminal', hostApplication: location.application, currentWindow: location.local, text: `${location.label}${location.terminal ? ` · ${location.terminal}` : ''}`, copyValue: `${location.label}${location.terminal ? ` · ${location.terminal}` : ''}`, copyLabel: 'connection' }))
-    : [{ icon: CONNECTION_CODICON[conn], text: CONNECTION_TEXT[conn], copyValue: CONNECTION_TEXT[conn], copyLabel: 'connection' }];
+    ? locations.map((location) => ({ icon: 'terminal', hostApplication: location.application, currentWindow: location.local, text: `${location.label}${location.terminal ? ` · ${location.terminal}` : ''}` }))
+    : [{ icon: CONNECTION_CODICON[conn], text: CONNECTION_TEXT[conn] }];
   if (conn === 'attached-unknown' && locations.length) connectionLines.push({ icon: 'info', text: CONNECTION_TEXT[conn] });
   if (locations.length && count > locations.length) connectionLines.push({ icon: 'terminal', text: `${count - locations.length} other terminal(s)` });
   const unread = input.unread.has(row.name);
@@ -342,36 +344,35 @@ export function rowView(row: SessionRow, input: ViewInput): RowView {
   const topic = row.topic !== row.name ? row.topic : '';
   // The core decides what the row is called (spec §4.4); the session name is then a detail.
   const label = row.label ?? row.name;
-  const title = row.conversationTitle !== row.name && row.conversationTitle !== label ? row.conversationTitle : '';
+  const title = row.agentSessionName !== row.name && row.agentSessionName !== label ? row.agentSessionName : '';
   const preview = row.live && !note && !topic && !title && row.terminalPreview !== row.name ? row.terminalPreview : '';
   const supporting = note || topic || title || preview || '';
   const hover: HoverLine[] = [
-    { icon: '', text: label, copyValue: label, copyLabel: label === row.name ? 'session name' : 'conversation title', kind: 'title', sub: agentName, chip },
-    ...(label !== row.name ? [{ icon: 'terminal', text: `Session: ${row.name}`, copyValue: row.name, copyLabel: 'session name' }] : []),
+    { icon: '', text: label, copyValue: label, copyLabel: label === row.name ? 'session name' : 'agent session name', kind: 'title', sub: agentName, chip },
     ...(note ? [{ icon: 'comment', text: note, copyValue: note, copyLabel: 'notification', kind: 'quote' as const }] : []),
     ...(topic && topic !== note ? [{ icon: 'comment-discussion', text: row.topic, copyValue: row.topic, copyLabel: 'task text' }] : []),
     ...(preview ? [{ icon: 'comment-discussion', text: `Visible terminal prompt: ${preview}`, copyValue: preview, copyLabel: 'terminal prompt' }] : []),
     ...activityTimeLines(row, input.now),
     { icon: '', text: '', kind: 'rule' },
     ...connectionLines,
-    ...(title && title !== topic && title !== note ? [{ icon: 'comment-discussion', text: `Conversation: ${row.conversationTitle}`, copyValue: row.conversationTitle, copyLabel: 'conversation title' }] : []),
+    ...(title && title !== topic && title !== note ? [{ icon: 'comment-discussion', text: `Agent session: ${row.agentSessionName}`, copyValue: row.agentSessionName, copyLabel: 'agent session name' }] : []),
     ...(branch ? [{ icon: 'git-branch', text: branch, copyValue: branch, copyLabel: 'branch' }] : []),
     { icon: 'folder', text: shortPath(row.cwd, input.workspaceFolders ?? [], input.home), full: row.cwd, copyValue: row.cwd, copyLabel: 'folder path', kind: 'path' },
     ...(row.recoveryOptionsRequired ? [{ icon: 'warning', text: 'Review Recovery Options before resuming: saved launch options need verification or use unsupported syntax.' }] : []),
-    ...(row.profile ? [{ icon: 'folder', text: `Agent profile: ${profileRoot(row.agent, row.profile)}`, copyValue: profileRoot(row.agent, row.profile), copyLabel: 'agent profile' }] : !row.live && row.agent !== 'shell' ? [{ icon: 'info', text: 'Choose Recovery Profile before resuming this conversation.' }] : []),
-    ...(row.conversation ? [{ icon: 'key', text: `Conversation ID: ${row.conversation}`, copyValue: row.conversation, copyLabel: 'conversation ID' }] : []),
+    ...(row.profile ? [{ icon: 'folder', text: `Agent profile: ${profileRoot(row.agent, row.profile)}`, copyValue: profileRoot(row.agent, row.profile), copyLabel: 'agent profile' }] : !row.live && row.agent !== 'shell' ? [{ icon: 'info', text: 'Choose Recovery Profile before resuming this agent session.' }] : []),
+    ...(row.agentSessionId ? [{ icon: 'key', text: `Agent session ID: ${row.agentSessionId}`, copyValue: row.agentSessionId, copyLabel: 'agent session ID' }] : []),
     ...(row.recovery && row.recovery !== 'confirmed' ? [{ icon: 'warning', text: `Recovery ${row.recovery}: ${row.recoveryDetail ?? 'Inspect the terminal.'}`, kind: 'warning' as const }] : []),
-    ...(!row.live && row.agent !== 'shell' ? [{ icon: 'history', text: `Recovery: ${row.bindingIssue ? 'binding needs verification' : row.conversation ? 'conversation recorded' : 'conversation not bound'}`, checkRecoveryFor: row.name }] : []),
+    ...(!row.live && row.agent !== 'shell' ? [{ icon: 'history', text: `Recovery: ${row.bindingIssue ? 'binding needs verification' : row.agentSessionId ? 'agentSessionId recorded' : 'agentSessionId not bound'}`, checkRecoveryFor: row.name }] : []),
     ...(!row.live && row.bindingIssue ? [{ icon: 'warning', text: row.bindingIssue, kind: 'warning' as const }] : []),
     ...(hooksMissing
-      ? [{ icon: 'warning', text: row.hooks === 'broken' ? 'Agent hooks are incomplete or their runtime files are unavailable. Reinstall hooks to repair state updates and conversation binding.' : HOOKS_MISSING, kind: 'warning' as const }]
+      ? [{ icon: 'warning', text: row.hooks === 'broken' ? 'Agent hooks are incomplete or their runtime files are unavailable. Reinstall hooks to repair state updates and agent session binding.' : HOOKS_MISSING, kind: 'warning' as const }]
       : []),
     ...(row.sharedWith?.length ? [{ icon: 'warning', kind: 'warning' as const, text: row.bindingIssue
-      ?? `This agent conversation is also open in ${row.sharedWith.join(', ')}; this session keeps it for recovery. Two processes writing one agent conversation can lose messages: close one, or branch in one of them.` }] : []),
-    ...(row.hooksSilent ? [{ icon: 'warning', text: "This session's hooks are not reporting: it is still using hook configuration it loaded earlier. Restart it, for example by exiting the agent and resuming the conversation, to load the current configuration.", kind: 'warning' as const }] : []),
+      ?? `This agent session is also open in ${row.sharedWith.join(', ')}; this session keeps it for recovery. Two processes writing one agent session can lose messages: close one, or branch in one of them.` }] : []),
+    ...(row.hooksSilent ? [{ icon: 'warning', text: "This session's hooks are not reporting: it is still using hook configuration it loaded earlier. Restart it, for example by exiting the agent and resuming the agent session, to load the current configuration.", kind: 'warning' as const }] : []),
     ...(row.hookSetup ? [{ icon: 'info', text: row.hookSetup }] : []),
-    ...(!row.live && row.agent !== 'shell' && !row.conversation
-      ? [{ icon: 'info', text: 'Conversation not bound: automatic recovery is unavailable. Use the agent conversation picker or start a new session explicitly.' }]
+    ...(!row.live && row.agent !== 'shell' && !row.agentSessionId
+      ? [{ icon: 'info', text: 'Agent session not bound: automatic recovery is unavailable. Use the agent session picker or start a new session explicitly.' }]
       : []),
   ];
   return {
@@ -417,6 +418,20 @@ function activityTime(row: SessionRow): number {
 /** Most recently active first; sessions without a time, and ties, in natural name order (spec §6). */
 export function compareRecent(a: SessionRow, b: SessionRow): number {
   return activityTime(b) - activityTime(a) || compareSessionNames(a.name, b.name);
+}
+
+/** A session's readiness findings written into its details, in place of the check button (spec §6). */
+export function withReadiness(tree: TreeView, session: string, items: readonly { label: string; detail: string; action?: string }[]): TreeView {
+  const found: HoverLine[] = items.map(item => ({ icon: item.action ? 'tools' : 'info', text: `${item.label}. ${item.detail}`,
+    ...(item.action ? { recoveryAction: { session, action: item.action } } : {}) }));
+  const add = (row: RowView): RowView => {
+    if (row.name !== session) return row;
+    const lines = row.hover.map(({ checkRecoveryFor: _, ...line }) => line);
+    const rule = lines.findIndex(line => line.kind === 'rule');
+    const at = rule < 0 ? lines.length : rule;
+    return { ...row, hover: [...lines.slice(0, at), ...found, ...lines.slice(at)] };
+  };
+  return { ...tree, pinned: tree.pinned.map(add), unmanaged: tree.unmanaged.map(add), groups: tree.groups.map(group => ({ ...group, rows: group.rows.map(add) })) };
 }
 
 export function buildTree(rows: SessionRow[], input: ViewInput): TreeView {
@@ -589,7 +604,7 @@ export function sessionChoices(rows: readonly SessionRow[]): { label: string; de
   return [...rows].sort(compareRecent).map((row) => ({
     label: row.label ?? row.name,
     description: [getAdapter(row.agent)?.displayName ?? row.agent, row.live ? 'Running' : 'Stopped', row.recovery && row.recovery !== 'confirmed' ? `Recovery ${row.recovery}` : ''].filter(Boolean).join(' · '),
-    detail: [row.label && row.label !== row.name ? row.name : row.conversationTitle || row.topic, row.cwd].filter(Boolean).join(' · '),
+    detail: [row.label && row.label !== row.name ? row.name : row.agentSessionName || row.topic, row.cwd].filter(Boolean).join(' · '),
     session: row.name,
   }));
 }

@@ -106,20 +106,20 @@ setInterval(() => {
 }, 30);`);
   ctx.tmux.newSession('legacy', sb.root, `${shellQuote(process.execPath)} ${shellQuote(script)}`);
   await waitFor(() => sessionProducers(ctx, 'legacy')[0], 'agent process');
-  ctx.tmux.setMeta('legacy', { agent: 'claude', conversation: 'original', bindingIssue: PRODUCER_CHANGED });
+  ctx.tmux.setMeta('legacy', { agent: 'claude', agentSessionId: 'original', bindingIssue: PRODUCER_CHANGED });
   discover(ctx);
   assert.equal(ctx.tmux.listSessions()[0].meta.bindingIssue, BINDING_UNVERIFIED);
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'original');
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'original');
   writeFileSync(trigger, 'different');
   // A mismatched lifecycle event must leave both the ID and protection intact.
   const { existsSync, readFileSync } = await import('node:fs');
   await waitFor(() => existsSync(processed) && readFileSync(processed, 'utf8') === 'different', 'different-ID event completed');
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'original');
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'original');
   assert.equal(ctx.tmux.listSessions()[0].meta.bindingIssue, BINDING_UNVERIFIED);
   writeFileSync(trigger, 'original');
   await waitFor(() => existsSync(processed) && readFileSync(processed, 'utf8') === 'original', 'same-ID hook completed');
   assert.equal(ctx.tmux.listSessions()[0].meta.bindingIssue, undefined);
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, 'original');
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, 'original');
   assert.ok(ctx.tmux.listSessions()[0].meta.producerLifetime);
   assert.ok(ctx.tmux.listSessions()[0].meta.profile, 'verified event fills the missing profile');
   assert.ok(ctx.store.newest()?.sessions[0].profile, 'migration is durable');

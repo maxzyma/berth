@@ -1,9 +1,9 @@
 {
   "name": "berth",
   "displayName": "Berth",
-  "description": "Manage terminal coding agent sessions in VS Code, track attention, and restore verified conversations with tmux.",
+  "description": "Manage terminal coding agents in VS Code, track attention, and restore verified agent sessions with tmux.",
   "icon": "media/icon.png",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "publisher": "berthdev",
   "license": "MIT",
   "type": "module",
@@ -96,10 +96,24 @@
         "icon": "$(pinned)"
       },
       {
-        "command": "berth.remindLater",
-        "title": "Remind Me Later…",
-        "category": "Berth",
-        "icon": "$(clock)"
+        "command": "berth.remind.0",
+        "title": "In 30 Minutes",
+        "category": "Berth"
+      },
+      {
+        "command": "berth.remind.1",
+        "title": "In 1 Hour",
+        "category": "Berth"
+      },
+      {
+        "command": "berth.remind.2",
+        "title": "In 3 Hours",
+        "category": "Berth"
+      },
+      {
+        "command": "berth.remind.3",
+        "title": "Tomorrow at 9:00",
+        "category": "Berth"
       },
       {
         "command": "berth.cancelReminder",
@@ -131,6 +145,11 @@
       {
         "command": "berth.detach",
         "title": "Detach",
+        "category": "Berth"
+      },
+      {
+        "command": "berth.copyName",
+        "title": "Copy Berth Session Name",
         "category": "Berth"
       },
       {
@@ -309,6 +328,10 @@
           "when": "false"
         },
         {
+          "command": "berth.copyName",
+          "when": "false"
+        },
+        {
           "command": "berth.kill",
           "when": "false"
         },
@@ -341,7 +364,19 @@
           "when": "false"
         },
         {
-          "command": "berth.remindLater",
+          "command": "berth.remind.0",
+          "when": "false"
+        },
+        {
+          "command": "berth.remind.1",
+          "when": "false"
+        },
+        {
+          "command": "berth.remind.2",
+          "when": "false"
+        },
+        {
+          "command": "berth.remind.3",
           "when": "false"
         },
         {
@@ -404,7 +439,7 @@
           "group": "1@4"
         },
         {
-          "command": "berth.remindLater",
+          "submenu": "berth.remind",
           "when": "webviewId == 'berth.sessions' && webviewSection == 'session' && berthItem =~ /^session managed/ && !(berthItem =~ / reminder/)",
           "group": "1@5"
         },
@@ -432,6 +467,11 @@
           "command": "berth.rename",
           "when": "webviewId == 'berth.sessions' && webviewSection == 'session' && berthItem =~ /live/",
           "group": "2@1"
+        },
+        {
+          "command": "berth.copyName",
+          "when": "webviewId == 'berth.sessions' && webviewSection == 'session' && berthItem =~ /^session/",
+          "group": "2@3"
         },
         {
           "command": "berth.adopt",
@@ -525,6 +565,24 @@
           "command": "berth.newChooseFolder",
           "group": "0_berth@2"
         }
+      ],
+      "berth.remind": [
+        {
+          "command": "berth.remind.0",
+          "group": "1@0"
+        },
+        {
+          "command": "berth.remind.1",
+          "group": "1@1"
+        },
+        {
+          "command": "berth.remind.2",
+          "group": "1@2"
+        },
+        {
+          "command": "berth.remind.3",
+          "group": "1@3"
+        }
       ]
     },
     "configuration": {
@@ -574,7 +632,11 @@
         },
         "berth.workspace.addFolders": {
           "type": "string",
-          "enum": ["ask", "always", "never"],
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
           "enumDescriptions": [
             "Ask before a single-folder window becomes a multi-root workspace; add at once to a window that already is one.",
             "Add without asking.",
@@ -610,12 +672,8 @@
     ],
     "submenus": [
       {
-        "id": "berth.sessionCreation",
-        "label": "New Berth Session",
-        "icon": {
-          "dark": "media/new-session-dark.svg",
-          "light": "media/new-session-light.svg"
-        }
+        "id": "berth.remind",
+        "label": "Remind Me Later"
       }
     ]
   },

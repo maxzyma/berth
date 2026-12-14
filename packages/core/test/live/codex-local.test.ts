@@ -39,11 +39,11 @@ async function runTurn(sb: Sandbox, ctx: Context, responses: Map<number, ServerR
   sb.tmux('send-keys', '-t', '=native-codex:', 'Enter');
   await waitFor(() => row()?.state === 'working' && row()?.topic === prompt, 'Codex UserPromptSubmit', 10_000);
   await waitFor(() => responses.has(turn), 'local model request', 10_000);
-  assert.ok(row()?.conversation);
-  const conversation = row()!.conversation;
+  assert.ok(row()?.agentSessionId);
+  const agentSessionId = row()!.agentSessionId;
   complete(responses.get(turn)!, `turn-${turn}`, 'Fixture complete.');
   await waitFor(() => row()?.state === 'done', 'Codex Stop', 10_000);
-  return conversation;
+  return agentSessionId;
 }
 
 async function approveAndInterrupt(sb: Sandbox, ctx: Context, responses: Map<number, ServerResponse>, turn = 3, approve = true): Promise<void> {
@@ -112,7 +112,7 @@ for (const legacy of [false, true]) test(`CR33 native Codex reports turns and ex
   timeout: 45_000,
 }, async (t) => {
   const { responses, baseUrl } = await modelFixture(t);
-  const sb = sandbox(t, { codex: { launch: 'codex --dangerously-bypass-hook-trust --no-alt-screen -a on-request -s read-only', resume: 'codex resume {conversation} {args}' } });
+  const sb = sandbox(t, { codex: { launch: 'codex --dangerously-bypass-hook-trust --no-alt-screen -a on-request -s read-only', resume: 'codex resume {agent_session_id} {args}' } });
   for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_BASE_URL']) delete sb.env[key];
   sb.env.CODEX_HOME = sb.makeDir('codex-home');
   sb.env.TERM = 'xterm-256color';
@@ -133,20 +133,20 @@ for (const legacy of [false, true]) test(`CR33 native Codex reports turns and ex
   const row = () => list(ctx).find((value) => value.name === 'native-codex');
   await waitFor(() => /Ask Codex to do anything/.test(pane()), 'Codex composer', 12_000);
   if (legacy) {
-    ctx.tmux.setMeta('native-codex', { conversation: '', profile: '', state: '', topic: '' });
+    ctx.tmux.setMeta('native-codex', { agentSessionId: '', profile: '', state: '', topic: '' });
     assert.equal(upgradeCodexHooks(CLI, sb.env).changed, true);
   }
-  const conversation = await runTurn(sb, ctx, responses, 0);
-  assert.equal(await runTurn(sb, ctx, responses, 1), conversation);
+  const agentSessionId = await runTurn(sb, ctx, responses, 0);
+  assert.equal(await runTurn(sb, ctx, responses, 1), agentSessionId);
   killServer(sb);
   assert.equal(ensure(ctx)[0].outcome, 'resume-requested');
   await waitFor(() => /Fixture complete/.test(pane()), 'native resumed history', 12_000);
-  assert.equal(await runTurn(sb, ctx, responses, 2), conversation);
+  assert.equal(await runTurn(sb, ctx, responses, 2), agentSessionId);
   await waitFor(() => row()?.recovery === 'confirmed', 'native exact-ID recovery acknowledgement', 10_000);
   await approveAndInterrupt(sb, ctx, responses);
-  assert.equal(await runTurn(sb, ctx, responses, 4), conversation);
+  assert.equal(await runTurn(sb, ctx, responses, 4), agentSessionId);
   await approveAndInterrupt(sb, ctx, responses, 5, false);
-  assert.equal(await runTurn(sb, ctx, responses, 6), conversation);
+  assert.equal(await runTurn(sb, ctx, responses, 6), agentSessionId);
 });
 
 test('native Codex viewport observes activity and identity candidates without hooks or launcher integration', {
@@ -157,7 +157,7 @@ test('native Codex viewport observes activity and identity candidates without ho
   const { responses, baseUrl } = await modelFixture(t);
   t.after(() => { serverProcess?.kill('SIGTERM'); });
   let serverProcess: ReturnType<typeof spawn> | undefined;
-  const sb = sandbox(t, { codex: { launch: 'codex', resume: 'codex resume {conversation} {args}' } });
+  const sb = sandbox(t, { codex: { launch: 'codex', resume: 'codex resume {agent_session_id} {args}' } });
   for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_BASE_URL']) delete sb.env[key];
   sb.env.CODEX_HOME = sb.makeDir('codex-home');
   sb.env.TERM = 'xterm-256color';
@@ -179,7 +179,7 @@ test('native Codex viewport observes activity and identity candidates without ho
   sb.tmux('resize-window', '-t', '=screen-native:', '-x', '120', '-y', '40');
   const pane = () => sb.tmux('capture-pane', '-p', '-S', '0', '-t', '=screen-native:');
   const read = () => codexScreen(pane());
-  const first = await waitFor(() => read()?.conversationCandidate, 'native footer identity', 12_000);
+  const first = await waitFor(() => read()?.agentSessionCandidate, 'native footer identity', 12_000);
   sb.tmux('send-keys', '-t', '=screen-native:', '-l', 'fixture prompt 0');
   await waitFor(() => pane().includes('› fixture prompt 0'), 'composer');
   sb.tmux('send-keys', '-t', '=screen-native:', 'Enter');
@@ -194,7 +194,7 @@ test('native Codex viewport observes activity and identity candidates without ho
   const { codexProcessBinding } = await import('../../src/agents/codex-binding.js');
   const runtime = codexRuntime(producers(ctx, 'screen-native')[0].pid)!;
   assert.equal(codexProcessBinding(runtime.pid, runtime.lifetime), undefined, 'fixture must exercise daemon-owned rollout');
-  assert.equal(ctx.tmux.listSessions()[0].meta.conversation, first);
+  assert.equal(ctx.tmux.listSessions()[0].meta.agentSessionId, first);
   assert.equal(ctx.tmux.listSessions()[0].meta.state, 'working');
   assert.equal(ctx.tmux.listSessions()[0].meta.topic, 'fixture prompt 0');
   assert.ok(inventory(ctx).find(row => row.name === 'screen-native')?.activityTiming?.turnStartedAt);
@@ -207,14 +207,14 @@ test('native Codex viewport observes activity and identity candidates without ho
   ctx.tmux.newSession('screen-second', sb.root, nativeCommand);
   sb.tmux('resize-window', '-t', '=screen-second:', '-x', '120', '-y', '40');
   const secondPane = () => sb.tmux('capture-pane', '-p', '-S', '0', '-t', '=screen-second:');
-  const second = await waitFor(() => codexScreen(secondPane())?.conversationCandidate, 'second native identity');
+  const second = await waitFor(() => codexScreen(secondPane())?.agentSessionCandidate, 'second native identity');
   assert.notEqual(second, first);
   sb.tmux('send-keys', '-t', '=screen-second:', '-l', 'fixture prompt 1');
   await waitFor(() => secondPane().includes('› fixture prompt 1'), 'second composer');
   sb.tmux('send-keys', '-t', '=screen-second:', 'Enter');
   await waitFor(() => responses.has(1), 'second model request');
-  await waitFor(() => inventory(ctx).find(row => row.name === 'screen-second')?.conversation === second, 'second binding');
-  assert.equal(list(ctx).find(row => row.name === 'screen-native')?.conversation, first);
+  await waitFor(() => inventory(ctx).find(row => row.name === 'screen-second')?.agentSessionId === second, 'second binding');
+  assert.equal(list(ctx).find(row => row.name === 'screen-native')?.agentSessionId, first);
   assert.equal(list(ctx).find(row => row.name === 'screen-native')?.topic, 'fixture prompt 0');
   assert.equal(list(ctx).find(row => row.name === 'screen-second')?.topic, 'fixture prompt 1');
   complete(responses.get(1)!, 'second-turn', 'Second fixture complete.');
@@ -226,22 +226,22 @@ test('native Codex viewport observes activity and identity candidates without ho
     const rows = inventory(ctx);
     return rows.length === 2 && rows.every(row => row.recovery === 'confirmed');
   }, 'native exact-ID recovery for both sessions', 12_000);
-  assert.equal(list(ctx).find(row => row.name === 'screen-native')?.conversation, first);
-  assert.equal(list(ctx).find(row => row.name === 'screen-second')?.conversation, second);
+  assert.equal(list(ctx).find(row => row.name === 'screen-native')?.agentSessionId, first);
+  assert.equal(list(ctx).find(row => row.name === 'screen-second')?.agentSessionId, second);
   ctx.tmux.setMeta('screen-native', { producerPane: '', producerLifetime: '' });
   await waitFor(() => inventory(ctx).find(row => row.name === 'screen-native')?.bindingIssue === undefined, 'legacy ownership verified');
   sb.tmux('send-keys', '-t', '=screen-native:', '-l', '/new');
   await waitFor(() => pane().includes('› /new'), 'new composer');
   sb.tmux('send-keys', '-t', '=screen-native:', 'Enter');
-  await waitFor(() => read()?.conversationCandidate && read()?.conversationCandidate !== first, 'new native identity');
+  await waitFor(() => read()?.agentSessionCandidate && read()?.agentSessionCandidate !== first, 'new native identity');
   sb.tmux('resize-window', '-t', '=screen-native:', '-x', '25', '-y', '40');
-  await waitFor(() => !read()?.conversationCandidate, 'truncated identity rejected');
+  await waitFor(() => !read()?.agentSessionCandidate, 'truncated identity rejected');
   inventory(ctx);
   assert.match(ctx.tmux.listSessions()[0].meta.bindingIssue || '', /not verified/);
   assert.equal(ctx.tmux.listSessions()[0].meta.state, undefined);
 });
 
-test('native default-footer preview works without hooks or a conversation binding', {
+test('native default-footer preview works without hooks or an agent session binding', {
   skip: !enabled || !installed, timeout: 30_000,
 }, async t => {
   const { inventory } = await import('../../src/registry/sessions.js');
@@ -252,7 +252,7 @@ test('native default-footer preview works without hooks or a conversation bindin
     try { process.kill(-daemon.pid, 'SIGKILL'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
   });
-  const sb = sandbox(t, { codex: { launch: 'codex', resume: 'codex resume {conversation} {args}' } });
+  const sb = sandbox(t, { codex: { launch: 'codex', resume: 'codex resume {agent_session_id} {args}' } });
   for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_BASE_URL']) delete sb.env[key];
   sb.env.CODEX_HOME = sb.makeDir('codex-home');
   sb.env.TERM = 'xterm-256color';
@@ -287,7 +287,7 @@ test('native default-footer preview works without hooks or a conversation bindin
     complete(responses.get(0)!, 'failed-preview', 'Fixture stopped.');
     throw new Error(`${error.message}\n${pane()}\n${diagnostic}`);
   });
-  assert.equal(row.conversation, '');
+  assert.equal(row.agentSessionId, '');
   assert.equal(row.topic, '');
   assert.equal(row.activityTiming, undefined, 'screen observation cannot invent event time');
   assert.equal(ctx.tmux.listSessions()[0].meta.topic, undefined);

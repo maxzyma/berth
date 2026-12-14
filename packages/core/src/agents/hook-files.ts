@@ -1,7 +1,7 @@
 import { agentRoot } from './roots.js';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { writeConfigFile } from '../config/write.js';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BerthError, ExitCode } from '../errors.js';
 import type { Adapter, HookTarget } from './registry.js';
 
@@ -72,6 +72,53 @@ function nestedJson(file: (env: Env) => string): HookFormat {
       writeJson(path, { ...data, hooks: mapEvents<NestedGroup>(data, withoutBerthNested) });
     },
   };
+}
+
+/**
+ * Antigravity layout: `{ <name>: { <Event>: [{ type, command }] } }`. Berth owns the `berth` name.
+ * Tool events take matcher groups instead; Berth registers none.
+ */
+function namedJson(file: (env: Env) => string): HookFormat {
+  const NAME = 'berth';
+  const ours = (data: Json) => JSON.stringify(data[NAME] ?? '').includes(MARKER);
+  const titleOf = (settings: Json) => (settings.title && typeof settings.title === 'object' ? settings.title : {}) as Json;
+  return {
+    file,
+    install(path, events, commandFor, adapter) {
+      const data = readJson(path);
+      if (data[NAME] !== undefined && !ours(data)) throw new BerthError(`${path} already has hooks named "${NAME}" that Berth did not write.`);
+      // Checked before anything is written: a title command the user set is theirs (spec §4.3).
+      const settingsFile = titleCommandFile(path);
+      const settings = adapter.snapshot ? readJson(settingsFile) : {};
+      const current = titleOf(settings).command;
+      if (typeof current === 'string' && current && !current.includes(MARKER)) {
+        throw new BerthError(`${settingsFile} already has a title command, which Berth does not replace. Nothing was installed. Antigravity CLI reports its state through that command; remove it to let Berth install its own.`);
+      }
+      writeJson(path, { ...data, [NAME]: Object.fromEntries(events.map(event => [event, [{ type: 'command', command: commandFor(event) }]])) });
+      if (adapter.snapshot) writeJson(settingsFile, { ...settings, title: { ...titleOf(settings), command: commandFor(adapter.snapshot.event) } });
+    },
+    uninstall(path) {
+      const settingsFile = titleCommandFile(path);
+      if (existsSync(settingsFile)) {
+        const settings = readJson(settingsFile);
+        const { command, ...title } = titleOf(settings);
+        if (typeof command === 'string' && command.includes(MARKER)) {
+          const { title: _, ...rest } = settings;
+          writeJson(settingsFile, Object.keys(title).length ? { ...rest, title } : rest);
+        }
+      }
+      if (!existsSync(path)) return;
+      const data = readJson(path);
+      if (!ours(data)) return;
+      const { [NAME]: _, ...rest } = data;
+      writeJson(path, rest);
+    },
+  };
+}
+
+/** Antigravity CLI's own settings, beside the `config/hooks.json` it shares with the app and IDE. */
+export function titleCommandFile(hooksFile: string): string {
+  return join(dirname(dirname(hooksFile)), 'antigravity-cli', 'settings.json');
 }
 
 /** Cursor and Copilot layout: `{ version: 1, hooks: { <event>: [{ type?, command }] } }`. */
@@ -237,8 +284,8 @@ export function hookFormat(target: HookTarget, cli = ''): HookFormat {
       return nestedJson((env) => join(agentRoot('claude', env), 'settings.json'));
     case 'codex-hooks':
       return nestedJson((env) => join(agentRoot('codex', env), 'hooks.json'));
-    case 'gemini-settings':
-      return nestedJson((env) => join(agentRoot('gemini', env), 'settings.json'));
+    case 'antigravity-hooks':
+      return namedJson((env) => join(agentRoot('antigravity', env), 'config', 'hooks.json'));
     case 'qoder-settings':
       return nestedJson((env) => join(agentRoot('qoder', env), 'settings.json'));
     case 'cursor-hooks':

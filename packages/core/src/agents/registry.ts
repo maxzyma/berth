@@ -11,7 +11,7 @@
 export type AgentState = 'working' | 'waiting' | 'done' | '';
 
 export interface HookEvents {
-  /** Events whose payload carries the conversation id. */
+  /** Events whose payload carries the agent session id. */
   start: string[];
   working: string[];
   waiting: string[];
@@ -24,7 +24,7 @@ export interface HookEvents {
 export type HookTarget =
   | 'claude-settings'
   | 'codex-hooks'
-  | 'gemini-settings'
+  | 'antigravity-hooks'
   | 'qoder-settings'
   | 'cursor-hooks'
   | 'copilot-hooks'
@@ -38,7 +38,7 @@ export interface Adapter {
   displayName: string;
   binary: string;
   launch: string;
-  /** Absent when the agent cannot resume a conversation. */
+  /** Absent when the agent cannot resume an agent session. */
   resume?: string;
   /** Options kept on resume; value says whether the option takes an argument. */
   keep: Record<string, OptionArity>;
@@ -54,7 +54,12 @@ export interface Adapter {
   /** A registered activity event can instead report an interrupted turn. */
   idleWhen?: (event: string, payload: Record<string, unknown>) => boolean;
   /**
-   * How a renamed session's name reaches the agent's conversation name
+   * The agent's own state snapshot, delivered to a command slot beside its hooks (spec §4.3).
+   * `state` reads the payload: `''` is idle, undefined says nothing.
+   */
+  snapshot?: { event: string; state(payload: Record<string, unknown>): AgentState | undefined };
+  /**
+   * How a renamed session's name reaches the agent's session name
    * (spec §4.2.1), beyond launch naming, which a `{name}` placeholder in
    * launch/resume gives. `protocol` names it through the agent's interface at
    * once; `hook` returns it from the agent's next hook that accepts a title.
@@ -63,7 +68,7 @@ export interface Adapter {
    * offered from the version it was verified on (`since`).
    */
   naming?: { protocol?: 'codex-app-server'; hook?: { events: string[]; follows?: boolean }; command?: { line: string; since: string; maxLength: number } };
-  /** Flag that names a new conversation; passed only with a name the user chose (spec §4.2.1). */
+  /** Flag that names a new agent session; passed only with a name the user chose (spec §4.2.1). */
   nameFlag?: string;
   source: string;
 }
@@ -84,7 +89,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'Claude Code',
     binary: 'claude',
     launch: 'claude {args}',
-    resume: 'claude --resume {conversation} {args}',
+    resume: 'claude --resume {agent_session_id} {args}',
     nameFlag: '--name',
     // Hook output `sessionTitle` (SessionStart, UserPromptSubmit), documented; verified with 2.1.310.
     naming: { hook: { events: ['SessionStart', 'UserPromptSubmit'], follows: true } },
@@ -115,7 +120,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'Codex CLI',
     binary: 'codex',
     launch: 'codex {args}',
-    resume: 'codex resume {conversation} {args}',
+    resume: 'codex resume {agent_session_id} {args}',
     // App-server `thread/name/set`, verified with Codex 0.166.
     naming: { protocol: 'codex-app-server' },
     keep: {
@@ -141,24 +146,31 @@ export const ADAPTERS: Adapter[] = [
     source: 'help 0.166.0 (commands); official hooks documentation (2026-11-01)',
   },
   {
-    id: 'gemini',
-    displayName: 'Gemini CLI',
-    binary: 'gemini',
-    launch: 'gemini {args}',
-    resume: 'gemini --resume {conversation} {args}',
-    keep: { '--model': true, '-m': true, '--yolo': false, '--approval-mode': true },
-    discard: { '--resume': 'optional', '-r': 'optional', '--prompt': true, '-p': true },
-    hookTarget: 'gemini-settings',
-    events: { start: ['SessionStart'], working: ['BeforeAgent', 'BeforeModel'], waiting: ['Notification'], done: ['AfterAgent'] },
-    waitingWhen: (p) => p.notification_type === 'ToolPermission',
-    source: 'cmux; official hooks reference; native 0.66.0 binding/recovery/approval/rejection/cancellation/provider-error fixtures verified',
+    id: 'antigravity',
+    displayName: 'Antigravity CLI',
+    binary: 'agy',
+    launch: 'agy {args}',
+    resume: 'agy --conversation {agent_session_id} {args}',
+    keep: { '--model': true, '--mode': true, '--effort': true, '--agent': true, '--project': true, '--add-dir': 'many', '--sandbox': false, '--dangerously-skip-permissions': false },
+    discard: { '--conversation': true, '--resume': true, '-r': true, '--continue': false, '-c': false, '--print': true, '--prompt': true, '-p': true, '--prompt-interactive': true, '-i': true, '--new-project': false },
+    hookTarget: 'antigravity-hooks',
+    // Its hooks have no permission or cancel event; waiting and idle come from the snapshot (spec §4.3).
+    events: { start: ['SessionStart'], working: ['PreInvocation'], waiting: [], done: ['Stop'] },
+    snapshot: {
+      event: 'Status',
+      state: (p) => p.agent_state === 'idle' ? ''
+        : p.tool_confirmation_pending === true ? 'waiting'
+          : p.agent_state === 'working' || p.agent_state === 'tool_use' ? 'working' : undefined,
+    },
+    idleWhen: (event, p) => event === 'Stop' && typeof p.error === 'string' && p.error !== '',
+    source: 'help 1.5.27; official hooks and conversations documentation (2026-12-10); one native print-mode run recorded events and fields',
   },
   {
     id: 'opencode',
     displayName: 'OpenCode',
     binary: 'opencode',
     launch: 'opencode {args}',
-    resume: 'opencode --session {conversation} {args}',
+    resume: 'opencode --session {agent_session_id} {args}',
     // Berth's plugin applies a returned title with client.session.update (SDK `body.title`); read from 1.19.5.
     naming: { hook: { events: ['session.status'] } },
     keep: { '--model': true, '-m': true, '--agent': true },
@@ -172,7 +184,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'GitHub Copilot CLI',
     binary: 'copilot',
     launch: 'copilot {args}',
-    resume: 'copilot --resume={conversation} {args}',
+    resume: 'copilot --resume={agent_session_id} {args}',
     // `/rename [NAME]` (CLI command reference); SDK `session.name.set` limits names to 100 characters.
     naming: { command: { line: '/rename {name}', since: '1.0.107', maxLength: 100 } },
     keep: {
@@ -196,7 +208,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'Cursor CLI',
     binary: 'cursor-agent',
     launch: 'cursor-agent {args}',
-    resume: 'cursor-agent --resume {conversation} {args}',
+    resume: 'cursor-agent --resume {agent_session_id} {args}',
     keep: { '--model': true, '--force': false },
     discard: { '--resume': true, '--print': false, '-p': false, '--output-format': true },
     hookTarget: 'cursor-hooks',
@@ -209,7 +221,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'Kimi CLI',
     binary: 'kimi',
     launch: 'kimi {args}',
-    resume: 'kimi --session {conversation} {args}',
+    resume: 'kimi --session {agent_session_id} {args}',
     // `/title [<text>]` (alias `/rename`, at most 200 characters) in the Kimi Code docs for 2.5.2.
     naming: { command: { line: '/title {name}', since: '2.5.2', maxLength: 200 } },
     keep: { '--add-dir': true, '--model': true, '-m': true, '--yolo': false, '-y': false, '--auto': false, '--plan': false },
@@ -223,7 +235,7 @@ export const ADAPTERS: Adapter[] = [
     displayName: 'Qoder CLI',
     binary: 'qodercli',
     launch: 'qodercli {args}',
-    resume: 'qodercli --resume {conversation} {args}',
+    resume: 'qodercli --resume {agent_session_id} {args}',
     nameFlag: '--name',
     // UserPromptSubmit output `sessionTitle` (docs: "a suggested session title"); read from 1.0.48.
     naming: { hook: { events: ['UserPromptSubmit'] } },

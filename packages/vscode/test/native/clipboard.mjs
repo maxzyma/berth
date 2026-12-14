@@ -80,7 +80,7 @@ try {
       await expect(input).toBeVisible();
       await input.fill('>Berth: Find a Session');
       await page.keyboard.press('Enter');
-      await expect(input).toHaveAttribute('placeholder', 'Search name, conversation or folder');
+      await expect(input).toHaveAttribute('placeholder', 'Search name, agent session or folder');
       await expect(picker.locator('.monaco-list-row:visible')).toContainText('ui-copy');
     };
     const clients = () => execFileSync('tmux', ['-L', env.BERTH_TMUX_SOCKET, 'list-clients', '-t', '=ui-copy', '-F', '#{client_pid}'], { env, encoding: 'utf8' }).trim();

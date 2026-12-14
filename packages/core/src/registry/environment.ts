@@ -106,9 +106,9 @@ export function checkEnvironment(ctx: Context, options: EnvironmentOptions = {},
     detail: 'System Perl is used for exact macOS launch arguments; missing Perl limits recovery verification.' }];
   if (platform) checks = [...checks,
     { id: 'lsof', label: 'Codex process inspection', ok: !!probe.find('lsof'), required: false,
-      detail: 'lsof enables passive Codex conversation discovery. Install lsof on this execution host if this capability is needed; basic session use remains available.' },
-    { id: 'sqlite3', label: 'Codex native conversation lookup', ok: !!probe.find('sqlite3'), required: false,
-      detail: 'sqlite3 enables lookup in the Codex conversation index. Install sqlite3 on this execution host if this capability is needed; basic session use remains available.' },
+      detail: 'lsof enables passive Codex session discovery. Install lsof on this execution host if this capability is needed; basic session use remains available.' },
+    { id: 'sqlite3', label: 'Codex native agent session lookup', ok: !!probe.find('sqlite3'), required: false,
+      detail: 'sqlite3 enables lookup in the Codex session index. Install sqlite3 on this execution host if this capability is needed; basic session use remains available.' },
   ];
   if (options.externalNode) {
     checks = [...checks, executableCheck('external-node', 'Standalone CLI Node.js', 'node', probe, 'node')];

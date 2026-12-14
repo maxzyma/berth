@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CLI, sandbox, waitFor } from './helpers.js';
+import { hookStatus } from '../src/agents/hooks.js';
 
 type Sb = ReturnType<typeof sandbox>;
 
@@ -29,7 +30,6 @@ function seed(file: string, text: string) {
 }
 
 const JSON_TARGETS = [
-  { agent: 'gemini', file: '.gemini/settings.json', events: ['SessionStart', 'BeforeAgent', 'BeforeModel', 'Notification', 'AfterAgent'], nested: true },
   { agent: 'qoder', file: '.qoder/settings.json', events: ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'Stop', 'StopFailure'], nested: true },
   { agent: 'cursor', file: '.cursor/hooks.json', events: ['sessionStart', 'beforeSubmitPrompt', 'stop'], nested: false },
 ];
@@ -53,6 +53,51 @@ test('C11 JSON hook files: nested and flat layouts', async (t) => {
     const after = JSON.parse(readFileSync(path, 'utf8'));
     assert.deepEqual(after.hooks, { [events[0]]: [mine] }, `${agent}: only Berth entries removed`);
   }
+});
+
+test('Antigravity hooks are one named entry beside the user\'s, with flat handlers per event', (t) => {
+  const sb = sandbox(t);
+  const path = join(sb.env.HOME, '.gemini', 'config', 'hooks.json');
+  const mine = { Stop: [{ type: 'command', command: 'echo mine' }] };
+  seed(path, JSON.stringify({ mine }));
+  assert.equal(hooks(sb, 'install', 'antigravity').status, 0);
+  assert.equal(hooks(sb, 'install', 'antigravity').status, 0);
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  assert.deepEqual(data.mine, mine);
+  assert.deepEqual(Object.keys(data.berth).sort(), ['PreInvocation', 'SessionStart', 'Stop']);
+  for (const handlers of Object.values<{ type: string; command: string }[]>(data.berth)) {
+    assert.equal(handlers.length, 1);
+    assert.equal(handlers[0].type, 'command');
+    assert.match(handlers[0].command, /BERTH_HOOK=1/);
+  }
+  // The CLI's own settings get the title command that reports state; the user's other settings stay.
+  const settings = join(sb.env.HOME, '.gemini', 'antigravity-cli', 'settings.json');
+  assert.match(JSON.parse(readFileSync(settings, 'utf8')).title.command, /BERTH_HOOK=1 .* hook antigravity Status$/);
+  seed(settings, JSON.stringify({ trustedWorkspaces: ['w'], title: JSON.parse(readFileSync(settings, 'utf8')).title }));
+  assert.equal(hooks(sb, 'uninstall', 'antigravity').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { mine });
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { trustedWorkspaces: ['w'] });
+  // A title command the user set is not replaced, and then nothing is installed at all.
+  const own = { title: { command: 'my-title' } };
+  seed(settings, JSON.stringify(own));
+  const refused = hooks(sb, 'install', 'antigravity');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /already has a title command/);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { mine });
+  assert.equal(hooks(sb, 'uninstall', 'antigravity').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), own);
+  seed(settings, '{}');
+  // Hooks without the title command are an incomplete installation.
+  assert.equal(hooks(sb, 'install', 'antigravity').status, 0);
+  assert.equal(hookStatus('antigravity', sb.env), 'installed');
+  seed(settings, '{}');
+  assert.equal(hookStatus('antigravity', sb.env), 'broken');
+  assert.equal(hooks(sb, 'uninstall', 'antigravity').status, 0);
+  // A `berth` entry someone else wrote is neither replaced nor removed.
+  seed(path, JSON.stringify({ berth: mine }));
+  assert.notEqual(hooks(sb, 'install', 'antigravity').status, 0);
+  assert.equal(hooks(sb, 'uninstall', 'antigravity').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { berth: mine });
 });
 
 test('C11 Copilot hooks live in their own file', async (t) => {
@@ -103,7 +148,7 @@ test('C11 the OpenCode plugin forwards a top-level session id from inside a pane
     encoding: 'utf8',
   });
   assert.equal(run.status, 0, run.stderr);
-  const meta = () => sb.tmux('display-message', '-p', '-t', '=oc:', '#{@berth_conversation}|#{@berth_state}').trim();
+  const meta = () => sb.tmux('display-message', '-p', '-t', '=oc:', '#{@berth_agentSessionId}|#{@berth_state}').trim();
   await waitFor(() => meta() === 'ses_main|', 'main session id stamped; child events ignored', 10_000);
   hooks(sb, 'uninstall', 'opencode');
   assert.equal(existsSync(plugin), false);
@@ -116,7 +161,7 @@ test('CR41 OpenCode updates confirm recovery and reject previously unseen child 
   const plugin = join(sb.env.XDG_CONFIG_HOME, 'opencode', 'plugins', 'berth.js');
   const socketPath = sb.tmux('display-message', '-p', '-t', '=oc:', '#{socket_path}').trim();
   const pane = sb.tmux('display-message', '-p', '-t', '=oc:', '#{pane_id}').trim();
-  sb.ctx().tmux.setMeta('oc', { conversation: 'ses_main', recovery: 'requested', recoveryAt: String(Date.now()) });
+  sb.ctx().tmux.setMeta('oc', { agentSessionId: 'ses_main', recovery: 'requested', recoveryAt: String(Date.now()) });
   const driver = `
     const { BerthPlugin } = await import(${JSON.stringify(pathToFileURL(plugin).href)});
     const { event } = await BerthPlugin({});
@@ -128,7 +173,7 @@ test('CR41 OpenCode updates confirm recovery and reject previously unseen child 
     encoding: 'utf8',
   });
   assert.equal(run.status, 0, run.stderr);
-  const meta = () => sb.tmux('display-message', '-p', '-t', '=oc:', '#{@berth_conversation}|#{@berth_state}').trim();
+  const meta = () => sb.tmux('display-message', '-p', '-t', '=oc:', '#{@berth_agentSessionId}|#{@berth_state}').trim();
   await waitFor(() => meta() === 'ses_main|', 'main session id stamped; child events ignored', 10_000);
   assert.equal(sb.ctx().tmux.listSessions()[0].meta.recovery, 'confirmed');
   hooks(sb, 'uninstall', 'opencode');

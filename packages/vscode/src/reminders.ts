@@ -1,4 +1,4 @@
-/** The times *Remind Me Later…* offers (spec §6). */
+/** The times *Remind Me Later* offers (spec §6). */
 export function reminderChoices(now: Date): { label: string; at: number }[] {
   const minutes = (n: number) => now.getTime() + n * 60_000;
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);

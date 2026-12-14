@@ -9,7 +9,7 @@ const palette = {
   hclight: ['#ffffff', '#000000', '#ffffff', '#0f4a85', '#292929', '#d9e8ff', '#000000'],
   hc: ['#000000', '#ffffff', '#0c141f', '#6fc3df', '#ffffff', '#000000', '#000000'],
 };
-const base = { profile: { environment: { HOME: '/workspace/home' } }, managed: true, agent: 'codex', cwd: '/workspace/product', conversation: 'fixture', origin: 'vscode', state: '', note: '', topic: 'Review changes before merging', attachedClients: 1, live: true, hooks: 'installed' };
+const base = { profile: { environment: { HOME: '/workspace/home' } }, managed: true, agent: 'codex', cwd: '/workspace/product', agentSessionId: 'fixture', origin: 'vscode', state: '', note: '', topic: 'Review changes before merging', attachedClients: 1, live: true, hooks: 'installed' };
 const rows = Array.from({ length: 14 }, (_, i) => ({ ...base, name: `${String(i + 1).padStart(2, '0')}-session`, ...(i === 3 ? { state: 'waiting', note: 'Allow the export command to write the report?' } : {}) }));
 const model = buildTree(rows, { here: new Set(['03-session']), unread: new Set(), workspaceFolders: ['/workspace/product'], branch: () => 'feature/session-preview' });
 
@@ -20,11 +20,11 @@ const variants = Object.fromEntries(Object.entries({
   stopped: { live: false },
   legacyOptions: { live: false, recoveryOptionsRequired: true },
   unknownProfile: { live: false, profile: undefined, hooks: 'unknown' },
-  unboundLive: { conversation: '', profile: undefined, bindingIssue: 'Agent producer changed. Verify the conversation before restoring.' },
-  missing: { hooks: 'missing', conversation: '' },
+  unboundLive: { agentSessionId: '', profile: undefined, bindingIssue: 'Agent producer changed. Verify the agent session before restoring.' },
+  missing: { hooks: 'missing', agentSessionId: '' },
   broken: { hooks: 'broken' },
   codexTrust: { hookSetup: 'Codex manages hook trust in /hooks. Review new or changed Berth hooks there before they can run.' },
-  shell: { profile: undefined, agent: 'shell', hooks: 'none', conversation: '', topic: '' },
+  shell: { profile: undefined, agent: 'shell', hooks: 'none', agentSessionId: '', topic: '' },
   literal: { topic: '<img src=x onerror=alert(1)> 中文 & text', note: '' },
 }).map(([name, change]) => [name, buildTree([{ ...base, name: '03-session', ...change }], {
   here: new Set(), unread: new Set(name === 'unread' ? ['03-session'] : []), workspaceFolders: ['/workspace/product'], branch: () => '',
@@ -36,7 +36,7 @@ const activeShellFixture = buildTree([
 ], { here: new Set(), unread: new Set(), terminalPids: new Set([101]), activeTerminalPid: 101, branch: () => '' });
 
 const iconFixture = buildTree([
-  ...['claude', 'codex', 'gemini', 'cursor', 'copilot', 'kimi', 'opencode', 'qoder', 'shell', 'custom-agent'].map(agent => ({
+  ...['claude', 'codex', 'antigravity', 'cursor', 'copilot', 'kimi', 'opencode', 'qoder', 'shell', 'custom-agent'].map(agent => ({
     ...base, name: agent, agent, topic: '', hooks: 'none',
   })),
   { ...base, name: 'unmanaged', managed: false, agent: '', topic: '' },
@@ -48,7 +48,7 @@ const orderFixture = [orderedSessions, [...orderedSessions].reverse().map(row =>
 }));
 
 const identityFixture = buildTree([
-  { ...base, name: 'job-2', conversationTitle: 'Repair saved search', conversation: '11111111-2222-3333-4444-555555555555', connections: [
+  { ...base, name: 'job-2', agentSessionName: 'Repair saved search', agentSessionId: '11111111-2222-3333-4444-555555555555', connections: [
     { pid: 30, ancestors: [30, 20], terminal: '/dev/ttys001', application: 'VS Code' },
     { pid: 50, ancestors: [50, 40], terminal: '/dev/ttys002', application: 'iTerm2' },
   ], attachedClients: 2 },
