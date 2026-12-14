@@ -46,7 +46,8 @@ jobs:
           fetch https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz libevent.tar.gz f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
           (cd libevent-2.1.13-stable && ./configure --prefix="$RUNNER_TEMP/libevent" --disable-shared --disable-openssl --disable-samples && make -j4 install)
           fetch https://github.com/jemalloc/jemalloc/releases/download/5.4.0/jemalloc-5.4.0.tar.bz2 jemalloc.tar.bz2 200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d
-          (cd jemalloc-5.4.0 && ./configure --prefix="$RUNNER_TEMP/libevent" --disable-shared && make -j4 install_include install_lib)
+          # A static jemalloc is not macOS's default allocator, and the tmux server then crashes after a fork.
+          (cd jemalloc-5.4.0 && ./configure --prefix="$RUNNER_TEMP/libevent" && make -j4 install_include install_lib)
           fetch https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz tmux.tar.gz fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
           (cd tmux-3.8a && PKG_CONFIG_PATH="$RUNNER_TEMP/libevent/lib/pkgconfig" ./configure --disable-utf8proc --enable-jemalloc && make -j4 && sudo make install)
           tmux -V
