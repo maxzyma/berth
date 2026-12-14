@@ -28,3 +28,25 @@ CLI, and its state comes from the snapshot its `title` command receives (spec
   `Stop` arriving close together in a real run, and print mode.
 - The in-place side bar actions were not accepted in a real VS Code window.
 - The VS Code integration suite was not run.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/49360959638)
+for tag `v0.6.0` passed on its fifth attempt: on macOS 15 and macOS 15 Intel,
+450 tests passed, 10 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. The first four attempts ended because GitHub assigned no
+arm64 macOS runner to a job, which then ran no step. npm `latest`,
+[GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.6.0) and
+the VS Code Marketplace publish 0.6.0. `scripts/verify-release.mjs` found the
+npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 214 published files found nothing. The official VSIX is
+installed locally, with all 32 extension payload files matching the archive
+(ignoring VS Code's installation metadata). It was published with the items
+under *Not verified* still open. See the
+[publication receipt](assets/code-review/release-0.6.0.json).
+
+The tag was first pushed on the release commit and moved, before anything was
+published, to a commit that differs only in the verify workflow: Homebrew no
+longer provides bottles for Intel macOS, so that job now builds tmux, libevent
+and jemalloc from their release archives.
