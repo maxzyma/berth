@@ -16,6 +16,12 @@ CLI, and its state comes from the snapshot its `title` command receives (spec
   command being left alone with nothing installed, and data under earlier
   names being read.
 - Webview browser suite: 156 passed at 1440×900 and 1280×800.
+- After publication, in a real VS Code window running the published extension,
+  on one throwaway shell session: the context menu listed every item,
+  **Rename…** edited the name in the row and the core and the row took the new
+  name, **Copy Berth Session Name** put that name on the clipboard, a reminder
+  marked the row as pending, and the agent list opened under its group with
+  Antigravity CLI and without Gemini CLI.
 
 ## Not verified
 
@@ -26,7 +32,10 @@ CLI, and its state comes from the snapshot its `title` command receives (spec
   was published on the maintainer's decision with that condition unmet.
 - What the snapshot reports while subagents run, the order of a snapshot and
   `Stop` arriving close together in a real run, and print mode.
-- The in-place side bar actions were not accepted in a real VS Code window.
+- In a real VS Code window: renaming by double-click, the filter reaching rows
+  past **Show more**, the agent session ID line with its copy button, the
+  readiness findings in details, and creating a session from the agent list
+  under a group.
 - The VS Code integration suite was not run.
 
 ## Publication
