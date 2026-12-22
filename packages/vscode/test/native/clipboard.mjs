@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { integrationEnvironment } from '../integration/environment.mjs';
+import { integrationEnvironment, unregisterDownloadedEditors } from '../integration/environment.mjs';
+
+process.on('exit', () => unregisterDownloadedEditors());
 
 const executablePath = process.env.BERTH_TEST_VSCODE_PATH;
 if (!executablePath || !isAbsolute(executablePath)) throw new Error('Set BERTH_TEST_VSCODE_PATH to the isolated editor executable.');

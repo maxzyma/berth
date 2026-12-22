@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -28,4 +28,21 @@ test('CR47 test-electron environment merging cannot restore parent routing or cr
   assert.ok(Buffer.byteLength(socketPath) < 104, `tmux socket path fits the macOS limit: ${socketPath}`);
   assert.ok(config.stateDir.startsWith(root));
   for (const agent of ['claude', 'codex', 'qoder', 'copilot', 'kimi', 'opencode']) assert.ok(profileRoot(agent, captureProfile(agent, actual)).startsWith(root), agent);
+});
+
+test('downloaded editors are unregistered from LaunchServices; nothing outside the download directory is touched', async (t) => {
+  const { unregisterDownloadedEditors } = await import(new URL('../../test/integration/environment.mjs', import.meta.url).href);
+  const downloads = mkdtempSync(join(tmpdir(), 'berth-test-downloads-'));
+  t.after(() => rmSync(downloads, { recursive: true, force: true }));
+  mkdirSync(join(downloads, 'vscode-fixture-1.0.0', 'Fixture Editor.app'), { recursive: true });
+  mkdirSync(join(downloads, 'vscode-fixture-1.0.0', 'resources'));
+  mkdirSync(join(downloads, 'user-data'));
+  writeFileSync(join(downloads, 'stray.app'), '');
+  const calls: string[][] = [];
+  const run = (_bin: string, args: string[]) => { calls.push(args); };
+  unregisterDownloadedEditors(downloads, 'darwin', run);
+  assert.deepEqual(calls, [['-u', join(downloads, 'vscode-fixture-1.0.0', 'Fixture Editor.app')]]);
+  unregisterDownloadedEditors(downloads, 'linux', run);
+  unregisterDownloadedEditors(join(downloads, 'missing'), 'darwin', run);
+  assert.equal(calls.length, 1);
 });

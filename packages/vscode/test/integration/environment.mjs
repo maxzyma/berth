@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -20,4 +21,24 @@ export function integrationEnvironment(root, inherited = process.env) {
     BERTH_CONFIG: join(paths.XDG_CONFIG_HOME, 'berth', 'config.toml'),
     BERTH_STATE_DIR: join(paths.XDG_STATE_HOME, 'berth'),
   };
+}
+
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+
+/**
+ * macOS registers every launched bundle under its bundle id. A downloaded editor
+ * left registered shares the installed editor's id and can be opened in its place,
+ * on the daily profile. Only bundles inside the download directory are unregistered.
+ */
+export function unregisterDownloadedEditors(downloads = join(import.meta.dirname, '..', '..', '.vscode-test'),
+  platform = process.platform, run = spawnSync) {
+  if (platform !== 'darwin' || !existsSync(downloads)) return;
+  for (const version of readdirSync(downloads, { withFileTypes: true })) {
+    if (!version.isDirectory()) continue;
+    for (const entry of readdirSync(join(downloads, version.name), { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.endsWith('.app')) {
+        run(LSREGISTER, ['-u', join(downloads, version.name, entry.name)], { stdio: 'ignore' });
+      }
+    }
+  }
 }

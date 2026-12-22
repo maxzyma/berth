@@ -2,7 +2,7 @@ import { defineConfig } from '@vscode/test-cli';
 import { basename, isAbsolute, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { integrationEnvironment } from './test/integration/environment.mjs';
+import { integrationEnvironment, unregisterDownloadedEditors } from './test/integration/environment.mjs';
 
 const root = process.env.BERTH_TEST_HOST_ROOT;
 const phase = process.env.BERTH_TEST_HOST_PHASE;
@@ -12,6 +12,8 @@ if (!root || !isAbsolute(root) || !basename(root).startsWith('berth-test-') || !
 const profile = join(root, phase);
 const workspace = phase === 'other' ? join(root, 'other', 'workspace') : join(root, 'workspace');
 mkdirSync(workspace, { recursive: true });
+process.on('exit', () => unregisterDownloadedEditors());
+
 export default defineConfig({
   files: 'test/integration/hosts.test.cjs',
   workspaceFolder: workspace,
