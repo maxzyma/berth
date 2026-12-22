@@ -146,7 +146,13 @@ startup script that reopens one tab per session.
 4. **State.** `berth stamp --session <name> state=waiting note="manual check"`.
    Expected: that pane's tab shows a status dot and the subtitle "manual
    check"; `state=` clears it.
-5. **Reboot** (optional): restart the machine and start iTerm2. Expected: the
+5. **Server loss.** Detach one pane by hand (prefix `d`) and leave it at its
+   shell. With iTerm2 still open, end the isolated tmux server from a terminal
+   outside iTerm2 (`tmux_accept kill-server`, or the endpoint this suite uses).
+   Expected: within a few seconds every pane that was attached returns to the
+   session it showed and its agent resumes; the pane detached by hand stays at
+   its shell. A pane with text typed at its prompt is left alone.
+6. **Reboot** (optional): restart the machine and start iTerm2. Expected: the
    layout returns, each session is rebuilt and its agent resumes its
    conversation.
 6. Record for steps 2, 3 and 5 whether panes came back by themselves; if not,

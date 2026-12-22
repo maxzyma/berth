@@ -67,7 +67,7 @@ for name, options, change in [
     ('changed_job', {}, 'job'), ('changed_prompt', {}, 'prompt'), ('changed_owner', {}, 'owner')]:
     pane = Pane(**options)
     calls = []
-    def attach(name, existing_ttys=()):
+    def attach(name, existing_ttys=(), after_server=None):
         assert not active
         calls.append(name)
         if change == 'job': pane.job = 'vim'
@@ -86,6 +86,84 @@ print(json.dumps(results))
   const cases = JSON.parse(result.stdout.trim().split('\n').at(-1)!);
   assert.equal(Object.keys(cases).length, 9);
   assert.equal(cases.ready, 1);
+});
+
+test('I6 generated iTerm adapter offers a pane back only when its tmux client ends', (t) => {
+  const sb = sandbox(t), script = join(sb.root, 'generated.py');
+  writeFileSync(script, autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' }));
+  const fixture = `
+import asyncio, sys, types, json
+class Stop(Exception): pass
+class Transaction:
+    def __init__(self, connection): pass
+    async def __aenter__(self): pass
+    async def __aexit__(self, *args): pass
+class Pane:
+    session_id = 'pane'
+    def __init__(self, variables, prompts):
+        self.variables, self.prompts, self.sent, self.asked = variables, prompts, [], 0
+    async def async_get_variable(self, key):
+        return self.variables.get(key)
+    async def async_send_text(self, text):
+        self.sent.append(text)
+class Monitor:
+    def __init__(self, connection, scope, name, identifier):
+        assert (scope, name, identifier) == ('session-scope', 'jobName', 'pane')
+    async def __aenter__(self): return self
+    async def __aexit__(self, *args): pass
+    async def async_get(self):
+        if not jobs: raise Stop()
+        pane.variables['jobName'] = jobs.pop(0)
+        return pane.variables['jobName']
+async def prompt(connection, session_id):
+    pane.asked += 1
+    state = pane.prompts.pop(0) if pane.prompts else 'editing'
+    return types.SimpleNamespace(state=state, command='', unique_id='prompt')
+async def no_sleep(seconds): pass
+sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, VariableMonitor=Monitor,
+    VariableScopes=types.SimpleNamespace(SESSION='session-scope'), PromptState=types.SimpleNamespace(EDITING='editing'),
+    async_get_last_prompt=prompt, RPCException=RuntimeError, run_until_complete=lambda main: None)
+scope = {}
+exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
+scope['asyncio'].sleep = no_sleep
+results = {}
+both = {'user.berthSession': 'saved', 'user.berthServer': '100-7'}
+for name, variables, first, sequence, prompts in [
+    ('server_lost', both, 'tmux', ['zsh'], ['running', 'running']),
+    ('declined', both, 'tmux', ['zsh'], []),
+    ('never_in_tmux', both, 'zsh', ['vim', 'zsh'], []),
+    ('no_server_mark', {'user.berthSession': 'saved'}, 'tmux', ['zsh'], []),
+    ('unmarked', {}, 'tmux', ['zsh'], []),
+    ('again', both, 'zsh', ['tmux', 'zsh', 'tmux', 'zsh'], []),
+    ('prompt_never_ready', both, 'tmux', ['zsh'], ['running'] * 40)]:
+    pane = Pane(dict(variables, jobName=first), list(prompts))
+    jobs, calls = list(sequence), []
+    def attach(session_name, existing_ttys=(), after_server=None):
+        calls.append([session_name, list(existing_ttys), after_server])
+        return '' if name == 'declined' else 'tmux attach-session -t =saved'
+    scope['attach_command'] = attach
+    app = types.SimpleNamespace(get_session_by_id=lambda session_id: pane)
+    try:
+        asyncio.run(scope['watch_pane'](None, app, 'pane'))
+    except Stop:
+        pass
+    results[name] = {'calls': calls, 'sent': pane.sent, 'asked': pane.asked}
+print(json.dumps(results))
+`;
+  const result = spawnSync('python3', ['-c', fixture, script], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const cases = JSON.parse(result.stdout.trim().split('\n').at(-1)!);
+  const asked = [['saved', [], '100-7']];
+  assert.deepEqual(cases.server_lost.calls, asked);
+  assert.deepEqual(cases.server_lost.sent, ['tmux attach-session -t =saved\n'], 'waits for the prompt, then sends');
+  assert.deepEqual(cases.declined, { calls: asked, sent: [], asked: 1 }, 'the core declined: that server still runs');
+  for (const untouched of ['never_in_tmux', 'no_server_mark', 'unmarked']) {
+    assert.deepEqual(cases[untouched], { calls: [], sent: [], asked: 0 }, untouched);
+  }
+  assert.equal(cases.again.calls.length, 2, 'every later loss is offered again');
+  assert.deepEqual(cases.prompt_never_ready.calls, [], 'no ready prompt: the core is not asked and nothing is typed');
+  assert.deepEqual(cases.prompt_never_ready.sent, []);
+  assert.equal(cases.prompt_never_ready.asked, 20, 'the wait is bounded');
 });
 
 test('the iTerm2 script reports which Berth it runs: current, another, removed or none', (t) => {

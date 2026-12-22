@@ -60,6 +60,8 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
   attach('m', itermTty, 'iTerm2 3.7.0');
   const written = readFileSync(itermTty, 'utf8');
   assert.ok(written.includes(`1337;SetUserVar=berthSession=${Buffer.from('m').toString('base64')}`), 'pane marked');
+  const server = sb.tmux('display-message', '-p', '#{start_time}-#{pid}').trim();
+  assert.ok(written.includes(`1337;SetUserVar=berthServer=${Buffer.from(server).toString('base64')}`), 'pane records its tmux server');
   assert.ok(written.includes('21337;indicator=#ebaa28;status=waiting;status-color=#ebaa28;detail=approve rm'), 'iTerm2 session status');
   assert.equal(sb.tmux('display-message', '-p', '-t', '=m:', '#{@berth_origin}').trim(), 'iterm2', 'origin follows the attach');
 
@@ -93,6 +95,31 @@ test('I2 an iTerm2 client attaching marks its pane and moves origin; other clien
   presentState(sb.ctx().tmux, 'm', 'working', { clients: [{ tty: failed, termtype: 'iTerm2 3.7.0' }, { tty: vscodeTty, termtype: 'xterm.js(6.1.0)' }] });
   assert.ok(readFileSync(failed, 'utf8').includes('21337;indicator=;status=error;status-color=#e05252;detail=status 3'));
   assert.ok(readFileSync(vscodeTty, 'utf8').endsWith('\x1b]9;4;3;0\x07\x1b]2;● m\x07'), 'other terminals keep the reported state');
+});
+
+test('I6 reattach after a client ended answers only when the tmux server it used has ended', async (t) => {
+  const sb = sandbox(t);
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('lost'), '--origin', 'iterm2');
+  sb.cli('stamp', '--session', 'lost', 'agentSessionId=l1');
+  sb.cli('snapshot');
+  const server = sb.tmux('display-message', '-p', '#{start_time}-#{pid}').trim();
+  assert.match(server, /^\d+-\d+$/);
+  const detached = sb.cli('iterm2', 'reattach', 'lost', '--after-server', server);
+  assert.equal(detached.status, 0, detached.stderr);
+  assert.equal(detached.stdout.trim(), '', 'that server still runs: the user detached or the session ended');
+  for (const invalid of ['', 'soon', '12', '12-']) {
+    assert.equal(sb.cli('iterm2', 'reattach', 'lost', '--after-server', invalid).status, 2, `rejects ${JSON.stringify(invalid)}`);
+  }
+  killServer(sb);
+  const healed = sb.cli('iterm2', 'reattach', 'lost', '--after-server', server);
+  assert.equal(healed.status, 0, healed.stderr);
+  assert.match(healed.stdout.trim(), /attach-session -t '?=lost'?$/);
+  assert.ok(sb.ctx().tmux.hasSession('lost'), 'session rebuilt on the new server');
+  const next = sb.tmux('display-message', '-p', '#{start_time}-#{pid}').trim();
+  assert.notEqual(next, server);
+  assert.match(sb.cli('iterm2', 'reattach', 'lost', '--after-server', server).stdout.trim(), /attach-session/,
+    'a second pane of the lost server joins the session another pane rebuilt');
+  assert.equal(sb.cli('iterm2', 'reattach', 'lost', '--after-server', next).stdout.trim(), '');
 });
 
 test('I3 reattach rebuilds a missing session and prints the attach command', async (t) => {

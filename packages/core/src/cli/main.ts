@@ -42,7 +42,9 @@ const USAGE = `usage: berth <command> [options]
   hooks upgrade codex                          add events to a legacy Berth installation
   tmux install|uninstall                       snapshot hooks in ~/.tmux.conf
   iterm2 install|uninstall                     Berth for iTerm2 (AutoLaunch script)
-  iterm2 reattach <session> [--existing-tty T]   rebuild if missing; defer if T already shows it
+  iterm2 reattach <session> [--existing-tty T] [--after-server ID]
+                                               rebuild if missing; defer if T already shows it,
+                                               or while tmux server ID (<start>-<pid>) still runs
   present <session>                            show its state on attached terminals
 
 global: --socket <name>        tmux -L socket (overrides BERTH_TMUX_SOCKET)
@@ -203,8 +205,12 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       if (rest[0] === 'install') out(installIterm2(toolsFor(ctx, cliPath())).script);
       else if (rest[0] === 'uninstall') out(uninstallIterm2().script);
       else if (rest[0] === 'reattach') {
-        const { values, positionals } = parse(rest.slice(1), { 'existing-tty': { type: 'string', multiple: true } });
-        out(reattach(ctx, toolsFor(ctx, cliPath()), need(positionals[0], 'session'), values['existing-tty'] ?? []));
+        const { values, positionals } = parse(rest.slice(1), { 'existing-tty': { type: 'string', multiple: true }, 'after-server': { type: 'string' } });
+        const afterServer = values['after-server'];
+        if (afterServer !== undefined && !/^\d+-\d+$/.test(afterServer)) {
+          throw new BerthError('iterm2 reattach: --after-server takes a tmux server identity, <start>-<pid>', ExitCode.usage);
+        }
+        out(reattach(ctx, toolsFor(ctx, cliPath()), need(positionals[0], 'session'), values['existing-tty'] ?? [], afterServer));
       }
       else throw new BerthError(`iterm2: expected install, uninstall or reattach\n${USAGE}`, ExitCode.usage);
       return ExitCode.ok;

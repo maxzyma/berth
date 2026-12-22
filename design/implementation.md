@@ -505,6 +505,13 @@ plans without installing system packages.
   the test tmux endpoint are shared. `other` has the same folder basename at a
   different path. Each invocation uses `vscode-test --config .vscode-test.hosts.mjs`;
   `BERTH_TEST_VSCODE_PATH` selects a previously verified editor installation.
+- macOS registers every launched application bundle under its bundle id, and a
+  downloaded editor shares the installed editor's id. Left registered, it can be
+  opened in place of the installed editor on the daily profile. Every runner
+  that can launch an editor from `.vscode-test/` calls
+  `unregisterDownloadedEditors()` on process exit; it unregisters only bundles
+  inside that directory. An interrupted run skips the exit handler, and the next
+  completed run clears the registration.
 - `test/native/layout-profile.mjs` tests the installed candidate in an isolated
   Linux desktop. It creates/cancels through native Profiles, selects Extensions
   → Default to retain the installed VSIX offline, switches into Berth and back,
@@ -644,7 +651,8 @@ and revision checks. Unknown approval shapes do not produce a transition.
 
 ### 5.6 iTerm2
 
-The generated AutoLaunch script is unit-tested as a file (it must parse). Running
+The generated AutoLaunch script is unit-tested as a file (it must parse), and
+its pane handling runs against a stand-in for the `iterm2` module. Running
 inside iTerm2 is manual acceptance.
 
 ## 6. Acceptance cases
@@ -796,8 +804,9 @@ manual cases are recorded as checked, and the de-identification check passes.
 - **I1** `iterm2 install` writes only the AutoLaunch script, with absolute tool
   paths; `iterm2 uninstall` removes it; no profiles are written.
 - **I2** With `berth tmux install`, attaching an iTerm2 client to a managed
-  session (or switching it to one) writes `SetUserVar=berthSession` to that
-  client's tty and stamps origin `iterm2`; other clients get neither.
+  session (or switching it to one) writes `SetUserVar=berthSession` and
+  `SetUserVar=berthServer` to that client's tty and stamps origin `iterm2`;
+  other clients get none of these.
 - **I3** `iterm2 reattach <name>` rebuilds a missing session from the newest
   snapshot (resume template, agent session id) and prints the configured
   attach command; for a live session it only prints the command.
@@ -806,11 +815,20 @@ manual cases are recorded as checked, and the de-identification check passes.
   `detail`, and clears it otherwise; no badge, tab colour, OSC 9 or OSC 9;4.
   Detaching, or switching to a session that is not a session running an agent, clears
   the status of a pane Berth wrote to and of no other pane.
+- **I6** `iterm2 reattach <name> --after-server <start>-<pid>` prints nothing
+  while the tmux server with that identity runs. Once it has ended, the command
+  rebuilds and prints as in I3, also when another pane already rebuilt the
+  session on the new server. A malformed identity is a usage error. The
+  generated script asks only when a pane's foreground job leaves tmux and the
+  pane carries both variables, waits a bounded time for a ready prompt, and
+  types nothing when the core prints nothing.
 - **I5** (manual) Quit iTerm2 with several windows, tabs and splits showing
   sessions; reopen: the same layout returns and every pane is back in its
   session. Repeat after a crash (kill iTerm2) and after a reboot, where each
   session is rebuilt and resumes its agent session. Record whether user
-  variables survived each case (spec §12).
+  variables survived each case (spec §12). With iTerm2 left open, end the
+  isolated tmux server: every pane returns to its session; a pane detached by
+  hand stays at its shell.
 
 ### Milestone 4 — public release
 

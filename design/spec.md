@@ -810,7 +810,7 @@ The VS Code extension is published to the Marketplace, not npm.
 | `berth hooks upgrade codex` | Add missing events to a recognized legacy Berth installation; preserve existing definitions and native trust settings. |
 | `berth tmux install\|uninstall` | Managed block in the user's tmux config: snapshot, bell and attach hooks. |
 | `berth iterm2 install\|uninstall` | Install the iTerm2 AutoLaunch script (§7.3). |
-| `berth iterm2 reattach <session> [--existing-tty T]` | Rebuild if missing and print its attach command; repeated startup ttys defer attachment when a matching live client already shows this session (§7.3). |
+| `berth iterm2 reattach <session> [--existing-tty T] [--after-server ID]` | Rebuild if missing and print its attach command; repeated startup ttys defer attachment when a matching live client already shows this session (§7.3). With `--after-server`, print nothing while the tmux server with that identity still runs (§7.3). |
 
 Tmux installation recognizes only complete standalone managed-block markers.
 Unpaired, reversed or repeated markers fail before changing configuration. Text
@@ -1951,6 +1951,8 @@ binding. Working/waiting/finished state remains independent of both.
 After iTerm2 quits — normally or by crashing — or the machine restarts, the
 user gets back the same windows, tabs and split panes, and every pane is back
 in the session running an agent it was showing, with that agent's session resumed.
+When the tmux server ends while iTerm2 stays open, the windows never went away,
+and every pane that was showing a session returns to it the same way.
 
 That is all Berth does in iTerm2. It has no session list in iTerm2, no layout
 model of its own, and never opens tabs for sessions that were not showing.
@@ -1965,8 +1967,9 @@ Berth only fills the gaps between capabilities that already exist.
 | Windows, tabs, split panes and their sizes | iTerm2 window restoration |
 | Agent processes surviving an iTerm2 quit or crash | tmux |
 | Rebuilding sessions after a reboot, resuming agent sessions | Berth core (`ensure`, §5.4) |
-| Remembering which session each pane showed | Berth: a user variable on the pane (§7.3) |
+| Remembering which session each pane showed, on which tmux server | Berth: user variables on the pane (§7.3) |
 | Putting each restored pane back in its session | Berth's AutoLaunch script (§7.3) |
+| Returning a pane to its session after the tmux server ends under it | the same script, which stays running (§7.3) |
 | Starting sessions | the user's launcher, unchanged |
 | Agent state on the tab, in the Session Status tool and in the Cockpit | iTerm2's session status, written by Berth (§7.4) |
 
@@ -1989,6 +1992,8 @@ these sessions Berth writes the state itself.
    `client_termtype`), Berth writes `OSC 1337 ; SetUserVar=berthSession=<name,
    base64>` to that client's tty and stamps the session's origin `iterm2`
    (§4.1). The variable belongs to the iTerm2 pane and is saved with it.
+   A second variable, `berthServer`, records the tmux server that client
+   attached to: its start time and process ID, as `<start>-<pid>`.
    Clients of other terminals are left alone. Before marking a pane, changing
    origin or replaying state, the hook rechecks the client against the session
    it currently shows. A delayed event for a detached or switched client has no
@@ -2010,7 +2015,18 @@ these sessions Berth writes the state itself.
    The attach command is configurable
    (`[iterm2] attach`, default `tmux attach-session -t ={session}`), so a user
    whose launcher also attaches can keep using it.
-3. A pane whose session no longer exists and is in no snapshot is left as a
+3. **After the tmux server ends.** The script stays running after the startup
+   pass and watches the foreground job of every pane. When a pane's tmux client
+   ends and the pane carries both variables, the script runs
+   `berth iterm2 reattach <name> --after-server <start>-<pid>`. The core
+   answers only when no tmux server with that identity runs any more; then it
+   rebuilds and prints the attach command as in step 2. While that server
+   still runs the core prints nothing, so a pane the user detached, and a pane
+   whose session ended, stay as they are. The command is sent under the same
+   ready-prompt check as at startup; the script waits up to ten seconds for
+   the shell's prompt to appear. A pane marked by an earlier Berth has no
+   `berthServer` and returns this way only after it has attached once more.
+4. A pane whose session no longer exists and is in no snapshot is left as a
    shell with a one-line note on its screen (shown, never run).
 
 ### 7.4 Agent state on the tab
@@ -2078,6 +2094,8 @@ ended without a detach keeps its last status until it is attached again.
   absolute paths to `node`, `berth` and `tmux`. Installed from VS Code, the
   script runs the extension's Berth with the editor runtime, as tmux hooks do,
   so extension upgrades reach it.
+- The AutoLaunch script runs for as long as iTerm2 does. A script written by
+  an earlier Berth ends after its startup pass; `berth iterm2 install` replaces it.
 - Berth writes no profiles. Another script that reopens one tab per session
   at startup duplicates panes that iTerm2 already restores; keep only one.
 

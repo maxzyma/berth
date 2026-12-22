@@ -100,6 +100,8 @@ Legacy saved options and unsupported option syntax require **Review Recovery Opt
 `berth recovery-options <session> -- <options>`. Empty options explicitly select
 agent defaults. Missing IDs or executables never silently start a different agent session.
 
+While iTerm2 stays open, a pane whose tmux server ended returns to its session
+too; a pane you detached stays at its shell.
 iTerm2 automatic reattachment requires shell integration and an empty ready
 prompt. Busy programs are left running. From a ready shell,
 `berth iterm2 reattach <session>` prints the attachment command for manual use.

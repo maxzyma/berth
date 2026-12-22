@@ -10,6 +10,8 @@ import { formatFields, readFields } from '../tmux/fields.js';
 
 /** iTerm2 user variable naming the session a pane shows (spec §7.3). */
 export const PANE_VARIABLE = 'berthSession';
+/** iTerm2 user variable naming the tmux server that pane's client attached to, as `<start>-<pid>` (spec §7.3). */
+export const SERVER_VARIABLE = 'berthServer';
 
 export function setUserVar(name: string, value: string): string {
   return `\x1b]1337;SetUserVar=${name}=${Buffer.from(value).toString('base64')}\x07`;
@@ -74,7 +76,8 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   }
   if (isIterm2(client.termtype)) {
     try {
-      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session));
+      const server = ctx.tmux.run(['display-message', '-p', '#{start_time}-#{pid}'], true);
+      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + (server.ok ? setUserVar(SERVER_VARIABLE, server.stdout.trim()) : ''));
     } catch {
       // The client went away; nothing to mark.
     }
