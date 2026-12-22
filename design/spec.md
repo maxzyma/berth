@@ -810,7 +810,7 @@ The VS Code extension is published to the Marketplace, not npm.
 | `berth hooks upgrade codex` | Add missing events to a recognized legacy Berth installation; preserve existing definitions and native trust settings. |
 | `berth tmux install\|uninstall` | Managed block in the user's tmux config: snapshot, bell and attach hooks. |
 | `berth iterm2 install\|uninstall` | Install the iTerm2 AutoLaunch script (§7.3). |
-| `berth iterm2 reattach <session> [--existing-tty T] [--after-server ID]` | Rebuild if missing and print its attach command; repeated startup ttys defer attachment when a matching live client already shows this session (§7.3). With `--after-server`, print nothing while the tmux server with that identity still runs (§7.3). |
+| `berth iterm2 reattach <session> [--existing-tty T] [--after-server ID --client-status N]` | Rebuild if missing and print its attach command; repeated startup ttys defer attachment when a matching live client already shows this session (§7.3). With `--after-server`, print nothing while the tmux server with that identity still runs or when `--client-status` is zero (§7.3). |
 
 Tmux installation recognizes only complete standalone managed-block markers.
 Unpaired, reversed or repeated markers fail before changing configuration. Text
@@ -880,7 +880,8 @@ When the agent exits, the session ends — Berth does not leave a stray shell.
   moments before the server, and a killed server closes its sessions together,
   so an unsettled closure whose server has ended is part of that ending: the
   session waits to be restored, as after abrupt server loss, and can be
-  restored as soon as that server is gone. The closure that
+  restored as soon as that server is gone, except in the few seconds in which
+  its settle wait ends. The closure that
   empties a server, such as its last session's, therefore never settles.
   Recovery waits out a live server owner whose missing session is still closing,
   so a delayed closure marker cannot race a new launch.
@@ -2019,11 +2020,18 @@ these sessions Berth writes the state itself.
 3. **After the tmux server ends.** The script stays running after the startup
    pass and watches the foreground job of every pane. When a pane's tmux client
    ends and the pane carries both variables, the script runs
-   `berth iterm2 reattach <name> --after-server <start>-<pid>`. The core
-   answers only when no tmux server with that identity runs any more; then it
-   rebuilds and prints the attach command as in step 2. While that server
-   still runs the core prints nothing, so a pane the user detached, and a pane
-   whose session ended, stay as they are. The command is sent under the same
+   `berth iterm2 reattach <name> --after-server <start>-<pid> --client-status <n>`,
+   where `<n>` is the exit status the shell reported for the command that
+   ended. The core answers only when that status is not zero and no tmux
+   server with that identity runs any more; then it rebuilds and prints the
+   attach command as in step 2. A tmux client exits with zero when it is
+   detached or its session ends, including the last session, whose end takes
+   the server with it; it exits with a failure when the server is taken from
+   under it ([tmux 3.6a `client.c`](https://github.com/tmux/tmux/blob/3.6a/client.c)).
+   So a pane the user detached, and a pane whose session ended, stay as they
+   are. The script does not ask when the shell reported no status, and a
+   launcher that hides the client's status keeps its panes from returning this
+   way. The command is sent under the same
    ready-prompt check as at startup; the script waits up to ten seconds for
    the shell's prompt to appear. A pane marked by an earlier Berth has no
    `berthServer` and returns this way only after it has attached once more.

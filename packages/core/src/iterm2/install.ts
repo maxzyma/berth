@@ -52,11 +52,13 @@ export function attachCommand(ctx: Context, tools: Tools, session: string): stri
 
 /**
  * `berth iterm2 reattach <session>`: rebuild the session if missing, return its attach command.
- * `afterServer` is the tmux server a pane's ended client had attached to: while that server
- * still runs, the user detached or the session ended, and the pane is left alone.
+ * `afterServer` is the tmux server a pane's ended client had attached to and `clientStatus`
+ * that client's exit status. A tmux client exits with zero when it is detached or its session
+ * ends, the last session included, and with a failure when its server is taken from under it;
+ * only then, and once that server is gone, is the pane offered back.
  */
-export function reattach(ctx: Context, tools: Tools, session: string, existingTtys: readonly string[] = [], afterServer?: string): string {
-  if (afterServer !== undefined && serverOwnerAlive(ctx, afterServer)) return '';
+export function reattach(ctx: Context, tools: Tools, session: string, existingTtys: readonly string[] = [], afterServer?: string, clientStatus?: number): string {
+  if (afterServer !== undefined && (clientStatus === 0 || serverOwnerAlive(ctx, afterServer))) return '';
   if (existingTtys.length && ctx.tmux.hasSession(session)) {
     const clients = ctx.tmux.run(['list-clients', '-t', `=${session}`, '-F', formatFields(['client_tty', 'client_termtype'])]);
     if (readFields(clients.stdout, 2).some(([tty]) => existingTtys.includes(tty))) return '';
@@ -89,17 +91,18 @@ BERTH = ${berth}
 VARIABLE = "user.${PANE_VARIABLE}"
 SERVER = "user.${SERVER_VARIABLE}"
 WATCHERS = []
+ENDED = {}
 # Recorded at install: iTerm2's PATH for AutoLaunch has neither tmux nor the agent CLIs.
 ENV = dict(os.environ, **${JSON.stringify(tools.env ?? {})})
 ENV["PATH"] = ${JSON.stringify(tools.path ?? '')} or os.environ.get("PATH", "")
 
 
-def attach_command(session_name, existing_ttys=(), after_server=None):
+def attach_command(session_name, existing_ttys=(), after_server=None, client_status=None):
     """None when the core failed; empty when it declined."""
     try:
         args = [arg for tty in existing_ttys for arg in ("--existing-tty", tty)]
         if after_server:
-            args += ["--after-server", after_server]
+            args += ["--after-server", after_server, "--client-status", str(client_status)]
         done = subprocess.run(BERTH + ["iterm2", "reattach", session_name] + args, capture_output=True, text=True, timeout=120, env=ENV)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -142,7 +145,11 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
         if not prompt_id:
             print("Berth: reattach deferred for %s; use berth iterm2 reattach from a ready shell." % name)
             return
-        command = await asyncio.get_running_loop().run_in_executor(None, attach_command, name, existing_ttys, after_server)
+        # The ready prompt follows the ended command, so its status has arrived by now.
+        status = ENDED.get(session.session_id) if after_server else None
+        if after_server and status is None:
+            return
+        command = await asyncio.get_running_loop().run_in_executor(None, attach_command, name, existing_ttys, after_server, status)
         if not command:
             if command is None or not after_server:
                 print("Berth: automatic reattachment deferred for %s; check existing terminals or berth doctor." % name)
@@ -165,12 +172,21 @@ async def watch_pane(connection, app, session_id):
         attached = in_tmux(await session.async_get_variable("jobName"))
         while True:
             now = in_tmux(await monitor.async_get())
+            if now and not attached:
+                ENDED.pop(session_id, None)
             if attached and not now:
                 name = await session.async_get_variable(VARIABLE)
                 server = await session.async_get_variable(SERVER)
                 if name and server:
                     await restore_pane(connection, session, name, (), server)
             attached = now
+
+
+async def watch_status(connection, session_id):
+    """Remember the exit status of the last command each pane's shell finished."""
+    async with iterm2.PromptMonitor(connection, session_id, modes=[iterm2.PromptMonitor.Mode.COMMAND_END]) as monitor:
+        while True:
+            _, ENDED[session_id] = await monitor.async_get()
 
 
 async def main(connection):
@@ -181,20 +197,24 @@ async def main(connection):
             break
         await asyncio.sleep(0.5)
     await asyncio.sleep(1)
-    existing_ttys = []
-    async for session in panes(app):
-        if in_tmux(await session.async_get_variable("jobName")):
-            tty = await session.async_get_variable("tty")
-            if tty:
-                existing_ttys.append(tty)
-    async for session in panes(app):
-        name = await session.async_get_variable(VARIABLE)
-        if not name:
-            continue
-        await restore_pane(connection, session, name, tuple(existing_ttys))
+    try:
+        existing_ttys = []
+        async for session in panes(app):
+            if in_tmux(await session.async_get_variable("jobName")):
+                tty = await session.async_get_variable("tty")
+                if tty:
+                    existing_ttys.append(tty)
+        async for session in panes(app):
+            name = await session.async_get_variable(VARIABLE)
+            if not name:
+                continue
+            await restore_pane(connection, session, name, tuple(existing_ttys))
+    except iterm2.RPCException as error:
+        # A pane closed during restoration must not end the script before it watches the others.
+        print("Berth: startup pass interrupted: %s" % error)
 
     async def watch(session_id):
-        await watch_pane(connection, app, session_id)
+        await asyncio.gather(watch_pane(connection, app, session_id), watch_status(connection, session_id))
 
     # Kept referenced. run_forever ends the script when iTerm2 closes the connection;
     # run_until_complete would leave it waiting after iTerm2 quits.

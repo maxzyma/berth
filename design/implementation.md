@@ -816,14 +816,17 @@ manual cases are recorded as checked, and the de-identification check passes.
   `detail`, and clears it otherwise; no badge, tab colour, OSC 9 or OSC 9;4.
   Detaching, or switching to a session that is not a session running an agent, clears
   the status of a pane Berth wrote to and of no other pane.
-- **I6** `iterm2 reattach <name> --after-server <start>-<pid>` prints nothing
-  while the tmux server with that identity runs. Once it has ended, the command
+- **I6** `iterm2 reattach <name> --after-server <start>-<pid> --client-status <n>`
+  prints nothing while the tmux server with that identity runs, and nothing
+  when the status is zero: the client was detached or its session ended, the
+  last one included. Once the server has ended under a failed client, the command
   rebuilds and prints as in I3, also when another pane already rebuilt the
   session on the new server, and at once after an orderly server end whose
   closures have not settled. A malformed identity is a usage error. The
-  generated script asks only when a pane's foreground job leaves tmux and the
-  pane carries both variables, waits a bounded time for a ready prompt, and
-  types nothing when the core prints nothing. It runs under the iTerm2
+  generated script asks only when a pane's foreground job leaves tmux, the
+  pane carries both variables and the shell reported the ended command's
+  status (`PromptMonitor`, `COMMAND_END`), waits a bounded time for a ready
+  prompt, and types nothing when the core prints nothing. It runs under the iTerm2
   library's `run_forever`, which ends the script when iTerm2 closes the
   connection; `run_until_complete` would leave it waiting after iTerm2 quits.
 - **I5** (manual) Quit iTerm2 with several windows, tabs and splits showing
@@ -832,7 +835,9 @@ manual cases are recorded as checked, and the de-identification check passes.
   session is rebuilt and resumes its agent session. Record whether user
   variables survived each case (spec §12). With iTerm2 left open, end the
   isolated tmux server: every pane returns to its session; a pane detached by
-  hand stays at its shell.
+  hand, and the pane of a last session that ended on its own, stay at their
+  shells. `scripts/accept-iterm2.mjs` runs the cases that need no foreground
+  window in an isolated instance (manual acceptance, I5).
 
 ### Milestone 4 — public release
 

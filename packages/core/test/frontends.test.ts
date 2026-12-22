@@ -110,8 +110,15 @@ test('I6 reattach after a client ended answers only when the tmux server it used
   for (const invalid of ['', 'soon', '12', '12-']) {
     assert.equal(sb.cli('iterm2', 'reattach', 'lost', '--after-server', invalid).status, 2, `rejects ${JSON.stringify(invalid)}`);
   }
+  for (const invalid of ['', 'x', '-1', '1000']) {
+    assert.equal(sb.cli('iterm2', 'reattach', 'lost', '--after-server', server, '--client-status', invalid).status, 2, `rejects status ${JSON.stringify(invalid)}`);
+  }
   killServer(sb);
-  const healed = sb.cli('iterm2', 'reattach', 'lost', '--after-server', server);
+  const inOrder = sb.cli('iterm2', 'reattach', 'lost', '--after-server', server, '--client-status', '0');
+  assert.equal(inOrder.status, 0, inOrder.stderr);
+  assert.equal(inOrder.stdout.trim(), '', 'the client left in order: its session ended, perhaps the last one, taking the server with it');
+  assert.ok(!sb.ctx().tmux.hasSession('lost'), 'nothing is rebuilt for a client that left in order');
+  const healed = sb.cli('iterm2', 'reattach', 'lost', '--after-server', server, '--client-status', '1');
   assert.equal(healed.status, 0, healed.stderr);
   assert.match(healed.stdout.trim(), /attach-session -t '?=lost'?$/);
   assert.ok(sb.ctx().tmux.hasSession('lost'), 'session rebuilt on the new server');

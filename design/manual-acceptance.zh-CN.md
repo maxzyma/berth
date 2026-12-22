@@ -60,7 +60,7 @@ macOS 上需要先装 `terminal-notifier`（`brew install terminal-notifier`）�
 
 ## I5：iTerm2 恢复布局，每个窗格回到原来的会话
 
-I5 在没有日常终端的临时 macOS 用户账号中执行，也可使用已核实隔离的独立实例。iTerm2 3.7.0 可使用官方应用的独立副本和唯一 `-suite`；连接前核对配置、Application Support、SavedState 和 API socket 均已隔离。Python API 必须同时指定应用路径 `IT2_APP_PATH` 和 `IT2_SUITE`，不得复制日常实例的授权状态。不要使用会禁用 AutoLaunch 的 `--command`。版本依据见[英文步骤](manual-acceptance.md#i5--iterm2-restores-its-layout-and-every-panes-session)。候选 CLI 安装到隔离测试环境。临时账号使用自己的 HOME；独立 suite 的脚本安装到该 suite 的 Application Support，并为 CLI 指定测试 HOME 和 tmux 端点，不写入日常实例。启动隔离实例的环境里不能带 `BERTH_*`、`TMUX` 和 `TMUX_PANE`：`open` 会把调用方的环境变量交给应用，脚本随后会读到日常的状态目录。崩溃测试前核对并记录这个隔离 iTerm2 的 PID 和账号，不按进程名批量终止。重启仅针对可丢弃的测试机器或虚拟机，并先约定中断时间。
+I5 在没有日常终端的临时 macOS 用户账号中执行，也可使用已核实隔离的独立实例。iTerm2 3.7.0 可使用官方应用的独立副本和唯一 `-suite`；连接前核对配置、Application Support、SavedState 和 API socket 均已隔离。Python API 必须同时指定应用路径 `IT2_APP_PATH` 和 `IT2_SUITE`，不得复制日常实例的授权状态。不要使用会禁用 AutoLaunch 的 `--command`。版本依据见[英文步骤](manual-acceptance.md#i5--iterm2-restores-its-layout-and-every-panes-session)。候选 CLI 安装到隔离测试环境。临时账号使用自己的 HOME；独立 suite 的脚本安装到该 suite 的 Application Support，并为 CLI 指定测试 HOME 和 tmux 端点，不写入日常实例。启动隔离实例的环境里不能带 `BERTH_*`、`TMUX` 和 `TMUX_PANE`：`open` 会把调用方的环境变量交给应用，脚本随后会读到日常的状态目录。崩溃测试前核对并记录这个隔离 iTerm2 的 PID 和账号，不按进程名批量终止。重启仅针对可丢弃的测试机器或虚拟机，并先约定中断时间。`node scripts/accept-iterm2.mjs --app <独立副本> --suite <suite>` 会搭好这套隔离环境，执行第 2、5 步和第 3 步中不需要前台窗口的检查，结束后移除它安装的内容。它让实例一直隐藏在后台，崩溃后报告的布局不算第 3 步通过；第 1、4、6 步仍需手工执行。
 
 需要：iTerm2 3.7 或更高版本，已开启 Python API；已开启窗口恢复（iTerm2 设置 → General → Startup，以及 macOS 系统设置 → 桌面与程序坞 → 关闭"退出应用时关闭窗口"）；已执行 `berth tmux install` 和 `berth iterm2 install`。其他"开机为每个会话开一个标签"的脚本要先关掉。
 
@@ -68,7 +68,7 @@ I5 在没有日常终端的临时 macOS 用户账号中执行，也可使用已�
 2. **正常退出**：退出 iTerm2（⌘Q）再打开。预期：窗口、标签、分屏都和原来一样；几秒内每个窗格都回到原来的会话。
 3. **崩溃**：先激活 iTerm2 再切到其他应用，使原生恢复状态保存，并核对保存的进程身份与当前窗格一致。然后在 iTerm2 以外的终端运行 `kill -9 <已核对的隔离-iTerm2-PID>`，再打开 iTerm2。预期同第 2 步。另测尚未保存就崩溃：iTerm2 可能恢复旧 shell，并把存活进程放到孤立终端窗口；Berth 不得为已在这些终端中显示的会话添加重复连接。分别记录布局恢复和连接安全，后者通过不代表布局恢复通过。
 4. **状态**：运行 `berth stamp --session <会话名> state=waiting note="manual check"`。预期：该窗格的标签出现状态点和副标题 "manual check"；`state=` 可清除。
-5. **服务器丢失**：先手动 detach 一个窗格（前缀键加 `d`），让它停在 shell。保持 iTerm2 打开，在 iTerm2 以外的终端结束隔离的 tmux 服务器（`tmux_accept kill-server`，或本套验收使用的端点）。预期：几秒内原先挂接着的窗格都回到原来的会话，agent 续接原对话；手动 detach 的窗格停在 shell 不动。提示符上已有输入的窗格不受影响。
+5. **服务器丢失**：先手动 detach 一个窗格（前缀键加 `d`），让它停在 shell。保持 iTerm2 打开，在 iTerm2 以外的终端结束隔离的 tmux 服务器（`tmux_accept kill-server`，或本套验收使用的端点）。预期：几秒内原先挂接着的窗格都回到原来的会话，agent 续接原对话；手动 detach 的窗格停在 shell 不动。提示符上已有输入的窗格不受影响。随后让最后一个会话自行结束（退出其中的 agent）：服务器随之退出，窗格仍停在 shell。
 6. **重启**（可选）：重启电脑后打开 iTerm2。预期：布局恢复，每个会话被重建，agent 续接原对话。
 6. 记录第 2、3、5 步窗格是否自动回到原会话；如果没有，说明 iTerm2 没有保留窗格的用户变量（见规格 §12）。
 

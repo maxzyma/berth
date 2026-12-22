@@ -67,7 +67,7 @@ for name, options, change in [
     ('changed_job', {}, 'job'), ('changed_prompt', {}, 'prompt'), ('changed_owner', {}, 'owner')]:
     pane = Pane(**options)
     calls = []
-    def attach(name, existing_ttys=(), after_server=None):
+    def attach(name, existing_ttys=(), after_server=None, client_status=None):
         assert not active
         calls.append(name)
         if change == 'job': pane.job = 'vim'
@@ -113,7 +113,10 @@ class Monitor:
     async def __aexit__(self, *args): pass
     async def async_get(self):
         if not jobs: raise Stop()
+        left = pane.variables['jobName'] == 'tmux' and jobs[0] != 'tmux'
         pane.variables['jobName'] = jobs.pop(0)
+        # The shell reports the ended client's status before iTerm2 notices the job change.
+        if left and status is not None: scope['ENDED']['pane'] = status
         return pane.variables['jobName']
 async def prompt(connection, session_id):
     pane.asked += 1
@@ -128,19 +131,22 @@ exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
 scope['asyncio'].sleep = no_sleep
 results = {}
 both = {'user.berthSession': 'saved', 'user.berthServer': '100-7'}
-for name, variables, first, sequence, prompts in [
-    ('server_lost', both, 'tmux', ['zsh'], ['running', 'running']),
-    ('declined', both, 'tmux', ['zsh'], []),
-    ('never_in_tmux', both, 'zsh', ['vim', 'zsh'], []),
-    ('no_server_mark', {'user.berthSession': 'saved'}, 'tmux', ['zsh'], []),
-    ('unmarked', {}, 'tmux', ['zsh'], []),
-    ('again', both, 'zsh', ['tmux', 'zsh', 'tmux', 'zsh'], []),
-    ('prompt_never_ready', both, 'tmux', ['zsh'], ['running'] * 40)]:
+for name, variables, first, sequence, prompts, status in [
+    ('server_lost', both, 'tmux', ['zsh'], ['running', 'running'], 1),
+    ('declined', both, 'tmux', ['zsh'], [], 1),
+    ('left_in_order', both, 'tmux', ['zsh'], [], 0),
+    ('status_unknown', both, 'tmux', ['zsh'], [], None),
+    ('never_in_tmux', both, 'zsh', ['vim', 'zsh'], [], 1),
+    ('no_server_mark', {'user.berthSession': 'saved'}, 'tmux', ['zsh'], [], 1),
+    ('unmarked', {}, 'tmux', ['zsh'], [], 1),
+    ('again', both, 'zsh', ['tmux', 'zsh', 'tmux', 'zsh'], [], 1),
+    ('prompt_never_ready', both, 'tmux', ['zsh'], ['running'] * 40, 1)]:
     pane = Pane(dict(variables, jobName=first), list(prompts))
     jobs, calls = list(sequence), []
-    def attach(session_name, existing_ttys=(), after_server=None):
-        calls.append([session_name, list(existing_ttys), after_server])
-        return '' if name == 'declined' else 'tmux attach-session -t =saved'
+    scope['ENDED'].clear()
+    def attach(session_name, existing_ttys=(), after_server=None, client_status=None):
+        calls.append([session_name, list(existing_ttys), after_server, client_status])
+        return '' if name == 'declined' or client_status == 0 else 'tmux attach-session -t =saved'
     scope['attach_command'] = attach
     app = types.SimpleNamespace(get_session_by_id=lambda session_id: pane)
     try:
@@ -153,10 +159,12 @@ print(json.dumps(results))
   const result = spawnSync('python3', ['-c', fixture, script], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const cases = JSON.parse(result.stdout.trim().split('\n').at(-1)!);
-  const asked = [['saved', [], '100-7']];
+  const asked = [['saved', [], '100-7', 1]];
   assert.deepEqual(cases.server_lost.calls, asked);
   assert.deepEqual(cases.server_lost.sent, ['tmux attach-session -t =saved\n'], 'waits for the prompt, then sends');
   assert.deepEqual(cases.declined, { calls: asked, sent: [], asked: 1 }, 'the core declined: that server still runs');
+  assert.deepEqual(cases.left_in_order, { calls: [['saved', [], '100-7', 0]], sent: [], asked: 1 }, 'detached or ended: the core is told and declines');
+  assert.deepEqual(cases.status_unknown, { calls: [], sent: [], asked: 1 }, 'no status from the shell: the core is not asked');
   for (const untouched of ['never_in_tmux', 'no_server_mark', 'unmarked']) {
     assert.deepEqual(cases[untouched], { calls: [], sent: [], asked: 0 }, untouched);
   }

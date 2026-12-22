@@ -77,7 +77,7 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   if (isIterm2(client.termtype)) {
     try {
       const server = ctx.tmux.run(['display-message', '-p', '#{start_time}-#{pid}'], true);
-      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + (server.ok ? setUserVar(SERVER_VARIABLE, server.stdout.trim()) : ''));
+      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + setUserVar(SERVER_VARIABLE, server.ok ? server.stdout.trim() : ''));
     } catch {
       // The client went away; nothing to mark.
     }

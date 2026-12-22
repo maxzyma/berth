@@ -126,6 +126,12 @@ then read the daily state directory. Record the isolated iTerm2 process PID and 
 never use a process-name-wide kill command. Reboot only the disposable test machine
 or VM after agreeing the interruption window.
 
+`node scripts/accept-iterm2.mjs --app <dedicated copy> --suite <suite>` builds
+this isolated environment, runs steps 2 and 5 and the checks of step 3 that
+need no foreground window, and removes what it installed. It keeps the instance
+hidden in the background, so a layout it reports after a crash is not a pass of
+step 3. Steps 1, 4 and 6 stay manual.
+
 Needs iTerm2 3.7 or later with the Python API enabled, window restoration on
 (iTerm2 Settings → General → Startup, and macOS System Settings → Desktop &
 Dock → *Close windows when quitting an application* off), and
@@ -154,7 +160,9 @@ startup script that reopens one tab per session.
    outside iTerm2 (`tmux_accept kill-server`, or the endpoint this suite uses).
    Expected: within a few seconds every pane that was attached returns to the
    session it showed and its agent resumes; the pane detached by hand stays at
-   its shell. A pane with text typed at its prompt is left alone.
+   its shell. A pane with text typed at its prompt is left alone. Then end
+   the last remaining session on its own (exit its agent): its pane stays at
+   its shell, although the server went with it.
 6. **Reboot** (optional): restart the machine and start iTerm2. Expected: the
    layout returns, each session is rebuilt and its agent resumes its
    conversation.
