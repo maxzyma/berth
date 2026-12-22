@@ -318,7 +318,8 @@ renamed titles, missing stores and two agent sessions in the same directory.
   and tmux session ID, then a `.settled` companion after the settle wait (spec
   §5.3), from a detached step that a shutdown ends with everything else. Snapshot
   filtering uses settled markers, not empty inventory; an unsettled marker counts
-  only while its server lives or the wait is still running.
+  only while its server lives, or in the few seconds around the end of the wait
+  when the settle step of an ended server could still be writing.
   `BERTH_CLOSURE_GRACE_SECONDS` replaces the 60-second wait in tests.
 - Socket identity retains conventional system-directory keys and hashes canonical
   custom endpoints. Custom basename-only legacy state requires explicit restore.
@@ -818,10 +819,13 @@ manual cases are recorded as checked, and the de-identification check passes.
 - **I6** `iterm2 reattach <name> --after-server <start>-<pid>` prints nothing
   while the tmux server with that identity runs. Once it has ended, the command
   rebuilds and prints as in I3, also when another pane already rebuilt the
-  session on the new server. A malformed identity is a usage error. The
+  session on the new server, and at once after an orderly server end whose
+  closures have not settled. A malformed identity is a usage error. The
   generated script asks only when a pane's foreground job leaves tmux and the
   pane carries both variables, waits a bounded time for a ready prompt, and
-  types nothing when the core prints nothing.
+  types nothing when the core prints nothing. It runs under the iTerm2
+  library's `run_forever`, which ends the script when iTerm2 closes the
+  connection; `run_until_complete` would leave it waiting after iTerm2 quits.
 - **I5** (manual) Quit iTerm2 with several windows, tabs and splits showing
   sessions; reopen: the same layout returns and every pane is back in its
   session. Repeat after a crash (kill iTerm2) and after a reboot, where each

@@ -88,6 +88,7 @@ import iterm2
 BERTH = ${berth}
 VARIABLE = "user.${PANE_VARIABLE}"
 SERVER = "user.${SERVER_VARIABLE}"
+WATCHERS = []
 # Recorded at install: iTerm2's PATH for AutoLaunch has neither tmux nor the agent CLIs.
 ENV = dict(os.environ, **${JSON.stringify(tools.env ?? {})})
 ENV["PATH"] = ${JSON.stringify(tools.path ?? '')} or os.environ.get("PATH", "")
@@ -195,10 +196,12 @@ async def main(connection):
     async def watch(session_id):
         await watch_pane(connection, app, session_id)
 
-    await iterm2.EachSessionOnceMonitor.async_foreach_session_create_task(app, watch)
+    # Kept referenced. run_forever ends the script when iTerm2 closes the connection;
+    # run_until_complete would leave it waiting after iTerm2 quits.
+    WATCHERS.append(asyncio.ensure_future(iterm2.EachSessionOnceMonitor.async_foreach_session_create_task(app, watch)))
 
 
-iterm2.run_until_complete(main)
+iterm2.run_forever(main)
 `;
 }
 

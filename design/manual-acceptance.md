@@ -119,7 +119,10 @@ and [support directory selection](https://github.com/gnachman/iTerm2/blob/v3.7.0
 candidate CLI into the isolated test environment. In a disposable account,
 AutoLaunch uses that account's HOME. With a dedicated suite, install the script
 into that suite's Application Support and give the CLI its isolated test HOME
-and tmux endpoint; never install it into daily Application Support. Record the isolated iTerm2 process PID and account before crash testing;
+and tmux endpoint; never install it into daily Application Support. Start the
+isolated instance from an environment without `BERTH_*`, `TMUX` and `TMUX_PANE`:
+`open` hands its caller's environment to the application, and the script would
+then read the daily state directory. Record the isolated iTerm2 process PID and account before crash testing;
 never use a process-name-wide kill command. Reboot only the disposable test machine
 or VM after agreeing the interruption window.
 

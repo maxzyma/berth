@@ -879,7 +879,8 @@ When the agent exits, the session ends — Berth does not leave a stray shell.
   hides the session and holds its recovery, and keeps its record. A shutdown ends agents
   moments before the server, and a killed server closes its sessions together,
   so an unsettled closure whose server has ended is part of that ending: the
-  session waits to be restored, as after abrupt server loss. The closure that
+  session waits to be restored, as after abrupt server loss, and can be
+  restored as soon as that server is gone. The closure that
   empties a server, such as its last session's, therefore never settles.
   Recovery waits out a live server owner whose missing session is still closing,
   so a delayed closure marker cannot race a new launch.

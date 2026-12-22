@@ -2,7 +2,7 @@ import { clientAttached, clientAttachedWhenReady, clientDetached } from '../src/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { killServer, sandbox, waitFor } from './helpers.js';
 import { presentState, sequencesFor } from '../src/present/state.js';
@@ -120,6 +120,21 @@ test('I6 reattach after a client ended answers only when the tmux server it used
   assert.match(sb.cli('iterm2', 'reattach', 'lost', '--after-server', server).stdout.trim(), /attach-session/,
     'a second pane of the lost server joins the session another pane rebuilt');
   assert.equal(sb.cli('iterm2', 'reattach', 'lost', '--after-server', next).stdout.trim(), '');
+});
+
+test('I6 a pane is offered back at once after an orderly server end, while its closures are unsettled', async (t) => {
+  const sb = sandbox(t);
+  sb.env.BERTH_CLOSURE_GRACE_SECONDS = '30';
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('term'), '--origin', 'iterm2');
+  sb.cli('stamp', '--session', 'term', 'agentSessionId=t1');
+  sb.cli('snapshot');
+  const server = sb.tmux('display-message', '-p', '#{start_time}-#{pid}').trim();
+  const closed = join(sb.ctx().config.stateDir, 'closed');
+  sb.tmux('kill-server'); // orderly, as on SIGTERM: every session-closed hook writes its marker
+  await waitFor(() => existsSync(closed) && readdirSync(closed).length > 0 && !sb.ctx().tmux.serverRunning(), 'closure marker');
+  const healed = sb.cli('iterm2', 'reattach', 'term', '--after-server', server);
+  assert.equal(healed.status, 0, healed.stderr);
+  assert.match(healed.stdout.trim(), /attach-session -t '?=term'?$/);
 });
 
 test('I3 reattach rebuilds a missing session and prints the attach command', async (t) => {

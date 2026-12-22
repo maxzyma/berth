@@ -50,8 +50,10 @@ export function closure(ctx: Context, session: { serverStart?: string; sessionId
   let age: number;
   try { age = Date.now() - statSync(marker).mtimeMs; }
   catch { return 'none'; }
-  const window = (graceSeconds(ctx) + SETTLE_MARGIN_SECONDS) * 1000;
-  return age < window || serverOwnerAlive(ctx, session.serverStart) ? 'settling' : 'none';
+  if (serverOwnerAlive(ctx, session.serverStart)) return 'settling';
+  // The settle step tests its server once, as the grace ends: only around then can an ended server's closure still settle.
+  const grace = graceSeconds(ctx) * 1000;
+  return age >= grace && age < grace + SETTLE_MARGIN_SECONDS * 1000 ? 'settling' : 'none';
 }
 
 export function wasClosed(ctx: Context, session: { serverStart?: string; sessionId?: string }): boolean {

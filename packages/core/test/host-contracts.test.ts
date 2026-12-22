@@ -56,7 +56,7 @@ class Pane:
 async def prompt(connection, session_id):
     assert active
     return types.SimpleNamespace(state=pane.state, command=pane.command, unique_id=pane.unique_id)
-sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, PromptState=types.SimpleNamespace(EDITING='editing'), async_get_last_prompt=prompt, RPCException=RuntimeError, run_until_complete=lambda main: None)
+sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, PromptState=types.SimpleNamespace(EDITING='editing'), async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None)
 scope = {}
 exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
 results = {}
@@ -122,7 +122,7 @@ async def prompt(connection, session_id):
 async def no_sleep(seconds): pass
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, VariableMonitor=Monitor,
     VariableScopes=types.SimpleNamespace(SESSION='session-scope'), PromptState=types.SimpleNamespace(EDITING='editing'),
-    async_get_last_prompt=prompt, RPCException=RuntimeError, run_until_complete=lambda main: None)
+    async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None)
 scope = {}
 exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
 scope['asyncio'].sleep = no_sleep
