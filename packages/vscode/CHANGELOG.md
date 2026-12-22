@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.1
+
+### iTerm2
+
+- While iTerm2 stays open, a pane whose tmux server ended under it returns to its session within about a second, and its agent resumes its agent session. A pane you detached, or whose session ended, stays at its shell. A prompt that already has text is left alone.
+- To get this, run `berth iterm2 install` again and restart iTerm2, then attach each open pane once more so it records its tmux server. It needs iTerm2 shell integration, as automatic reattachment at startup does.
+- A launcher that hides the tmux client's exit status keeps its panes from returning this way; they still return when iTerm2 starts.
+- The script Berth installs now runs for as long as iTerm2 does and ends with it.
+
+### Recovery
+
+- After a tmux server was terminated in order, its sessions can be restored at once. Earlier, recovery was held for up to 65 seconds.
+
 ## 0.6.0
 
 ### Changed names: update scripts and configuration
