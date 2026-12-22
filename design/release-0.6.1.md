@@ -41,3 +41,21 @@ open, a pane whose tmux server ended under it returns to its session (spec
   again; a pane whose watcher fails stops being watched until iTerm2 restarts;
   with several tmux sockets and equal session names, a pane can be attached to
   the session of that name on the installed socket.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/51092485613)
+for tag `v0.6.1` passed on its seventh attempt: on macOS 15 and macOS 15 Intel,
+454 tests passed, 10 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed on the first attempt. The first six attempts ended because
+GitHub assigned no arm64 macOS runner to the release job, which then ran no
+step. npm `latest`,
+[GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.6.1) and
+the VS Code Marketplace publish 0.6.1. `scripts/verify-release.mjs` found the
+npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 214 published files found nothing. The official VSIX is
+installed locally, with all 32 extension payload files matching the archive
+(ignoring VS Code's installation metadata). It was published with the items
+under *Not verified* still open. See the
+[publication receipt](assets/code-review/release-0.6.1.json).
