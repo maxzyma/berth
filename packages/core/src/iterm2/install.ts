@@ -7,7 +7,7 @@ import { BerthError, ExitCode } from '../errors.js';
 import { ensure } from '../restore/ensure.js';
 import { renderTemplate, shellQuote } from '../shell.js';
 import { formatFields, readFields } from '../tmux/fields.js';
-import { PANE_VARIABLE, SERVER_VARIABLE } from '../present/attach.js';
+import { PANE_VARIABLE, SERVER_VARIABLE, SESSION_ID_VARIABLE } from '../present/attach.js';
 import { serverOwnerAlive } from '../snapshot/lifecycle.js';
 
 /**
@@ -57,15 +57,24 @@ export function attachCommand(ctx: Context, tools: Tools, session: string): stri
  * ends, the last session included, and with a failure when its server is taken from under it;
  * only then, and once that server is gone, is the pane offered back.
  */
-export function reattach(ctx: Context, tools: Tools, session: string, existingTtys: readonly string[] = [], afterServer?: string, clientStatus?: number): string {
+export function reattach(ctx: Context, tools: Tools, session: string, existingTtys: readonly string[] = [], afterServer?: string, clientStatus?: number, sessionId?: string): string {
   if (afterServer !== undefined && (clientStatus === 0 || serverOwnerAlive(ctx, afterServer))) return '';
-  if (existingTtys.length && ctx.tmux.hasSession(session)) {
-    const clients = ctx.tmux.run(['list-clients', '-t', `=${session}`, '-F', formatFields(['client_tty', 'client_termtype'])]);
+  // A pane marked with a Berth session ID follows that session through a rename, and never one that took its name (spec §4.4).
+  const current = (): string | undefined => sessionId
+    ? ctx.tmux.listSessions().find((live) => live.meta.sid === sessionId)?.name
+    : ctx.tmux.hasSession(session) ? session : undefined;
+  let name = current();
+  if (name && existingTtys.length) {
+    const clients = ctx.tmux.run(['list-clients', '-t', `=${name}`, '-F', formatFields(['client_tty', 'client_termtype'])]);
     if (readFields(clients.stdout, 2).some(([tty]) => existingTtys.includes(tty))) return '';
   }
-  if (!ctx.tmux.hasSession(session)) ensure(ctx, { session });
-  if (!ctx.tmux.hasSession(session)) throw new BerthError(`cannot restore session ${session}`, ExitCode.notFound);
-  return attachCommand(ctx, tools, session);
+  if (!name) {
+    const saved = sessionId ? ctx.store.newest()?.sessions.find((old) => old.sid === sessionId)?.name : session;
+    if (saved) ensure(ctx, { session: saved });
+    name = current();
+  }
+  if (!name) throw new BerthError(`cannot restore session ${session}`, ExitCode.notFound);
+  return attachCommand(ctx, tools, name);
 }
 
 /**
@@ -101,6 +110,7 @@ BERTH = ${berth}
 REVISION = ${SCRIPT_REVISION}
 VARIABLE = "user.${PANE_VARIABLE}"
 SERVER = "user.${SERVER_VARIABLE}"
+IDENT = "user.${SESSION_ID_VARIABLE}"
 SHELLS = {"sh", "bash", "zsh", "fish", "tcsh", "xonsh"}
 WATCHERS = []
 ENDED = {}
@@ -111,15 +121,19 @@ ENV = dict(os.environ, **${JSON.stringify(tools.env ?? {})})
 ENV["PATH"] = ${JSON.stringify(tools.path ?? '')} or os.environ.get("PATH", "")
 
 
-def attach_command(session_name, existing_ttys=(), after_server=None, client_status=None):
-    """None when the core failed; empty when it declined."""
+def attach_command(session_name, existing_ttys=(), after_server=None, client_status=None, ident=None):
+    """None when the core failed; False when the session is gone for good; empty when it declined."""
     try:
         args = [arg for tty in existing_ttys for arg in ("--existing-tty", tty)]
+        if ident:
+            args += ["--session-id", ident]
         if after_server:
             args += ["--after-server", after_server, "--client-status", str(client_status)]
         done = subprocess.run(BERTH + ["iterm2", "reattach", session_name] + args, capture_output=True, text=True, timeout=120, env=ENV)
     except (OSError, subprocess.SubprocessError):
         return None
+    if done.returncode == ${ExitCode.notFound}:
+        return False
     return done.stdout.strip() if done.returncode == 0 else None
 
 
@@ -161,17 +175,19 @@ async def show(session, text):
         pass
 
 
-async def explain(connection, session, name):
-    """Say why a pane was left alone: in the pane when its shell reports no prompt at all."""
+async def explain(connection, session, name, starting=False):
+    """Say why a pane was left alone: in the pane when a restored shell shows no prompt of its own."""
     print("Berth: reattach deferred for %s; use berth iterm2 reattach from a ready shell." % name)
+    # A client's exit status reaches this script through shell integration: after one, it is not what is missing.
+    if not starting:
+        return
     try:
         if await session.async_get_variable(VARIABLE) != name:
             return
         if os.path.basename(await session.async_get_variable("jobName") or "").lstrip("-") not in SHELLS:
             return
         prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
-        # A command that is running or has printed output says nothing about shell integration.
-        if prompt is None or prompt.state == iterm2.PromptState.EDITING and not await at_cursor(session, prompt):
+        if prompt is None or not (prompt.state == iterm2.PromptState.EDITING and await at_cursor(session, prompt)):
             await show(session, "this pane was not returned to %s: its shell reports no prompt to iTerm2. Load iTerm2 shell integration (iTerm2 menu > Install Shell Integration); until then, berth iterm2 reattach %s prints the command." % (name, name))
     except (AttributeError, iterm2.RPCException):
         pass
@@ -186,6 +202,7 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
                 await asyncio.sleep(0.5)
             async with TRANSACTION, iterm2.Transaction(connection):
                 prompt_id = await ready_prompt(connection, session, name)
+                ident = await session.async_get_variable(IDENT)
             if prompt_id:
                 break
         if not prompt_id:
@@ -194,12 +211,17 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
         status = ENDED.get(session.session_id) if after_server else None
         if after_server and status is None:
             return True
-        command = await asyncio.get_running_loop().run_in_executor(None, attach_command, name, existing_ttys, after_server, status)
+        command = await asyncio.get_running_loop().run_in_executor(None, attach_command, name, existing_ttys, after_server, status, ident)
         if not command:
-            if command is None or not after_server:
+            if command is None or command == "" and not after_server:
                 print("Berth: automatic reattachment deferred for %s; check existing terminals or berth doctor." % name)
             if command is None:
                 await show(session, "%s could not be restored for this pane; berth iterm2 reattach %s says why." % (name, name))
+            if command is False:
+                # Said once: the pane is not offered to a later session that takes the name.
+                await show(session, "%s no longer exists and was not saved; this pane is no longer tied to it." % name)
+                for variable in (VARIABLE, SERVER, IDENT):
+                    await session.async_set_variable(variable, "")
             return True
         async with TRANSACTION, iterm2.Transaction(connection):
             if await ready_prompt(connection, session, name) == prompt_id:
@@ -225,7 +247,6 @@ async def watch_pane(connection, app, session_id):
             if attached and not now:
                 name = await session.async_get_variable(VARIABLE)
                 server = await session.async_get_variable(SERVER)
-                # No failing status, no question: a pane left in order stays as it is, unremarked.
                 if name and server and not await restore_pane(connection, session, name, (), server, 20) and ENDED.get(session_id):
                     await explain(connection, session, name)
             attached = now
@@ -267,7 +288,7 @@ async def start(connection):
             if not waiting:
                 break
         for session, name in waiting:
-            await explain(connection, session, name)
+            await explain(connection, session, name, True)
     except iterm2.RPCException as error:
         # A pane closed during restoration must not end the script before it watches the others.
         print("Berth: startup pass interrupted: %s" % error)

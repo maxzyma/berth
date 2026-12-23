@@ -42,7 +42,7 @@ const USAGE = `usage: berth <command> [options]
   hooks upgrade codex                          add events to a legacy Berth installation
   tmux install|uninstall                       snapshot hooks in ~/.tmux.conf
   iterm2 install|uninstall                     Berth for iTerm2 (AutoLaunch script)
-  iterm2 reattach <session> [--existing-tty T] [--after-server ID --client-status N]
+  iterm2 reattach <session> [--session-id ID] [--existing-tty T] [--after-server ID --client-status N]
                                                rebuild if missing; defer if T already shows it,
                                                or while tmux server ID (<start>-<pid>) still runs
   present <session>                            show its state on attached terminals
@@ -208,7 +208,7 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       }
       else if (rest[0] === 'uninstall') out(uninstallIterm2().script);
       else if (rest[0] === 'reattach') {
-        const { values, positionals } = parse(rest.slice(1), { 'existing-tty': { type: 'string', multiple: true }, 'after-server': { type: 'string' }, 'client-status': { type: 'string' } });
+        const { values, positionals } = parse(rest.slice(1), { 'existing-tty': { type: 'string', multiple: true }, 'after-server': { type: 'string' }, 'client-status': { type: 'string' }, 'session-id': { type: 'string' } });
         const afterServer = values['after-server'];
         if (afterServer !== undefined && !/^\d+-\d+$/.test(afterServer)) {
           throw new BerthError('iterm2 reattach: --after-server takes a tmux server identity, <start>-<pid>', ExitCode.usage);
@@ -218,7 +218,7 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
           throw new BerthError('iterm2 reattach: --client-status takes an exit status', ExitCode.usage);
         }
         out(reattach(ctx, toolsFor(ctx, cliPath()), need(positionals[0], 'session'), values['existing-tty'] ?? [], afterServer,
-          clientStatus === undefined ? undefined : Number(clientStatus)));
+          clientStatus === undefined ? undefined : Number(clientStatus), values['session-id'] || undefined));
       }
       else throw new BerthError(`iterm2: expected install, uninstall or reattach\n${USAGE}`, ExitCode.usage);
       return ExitCode.ok;

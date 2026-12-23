@@ -12,6 +12,8 @@ import { formatFields, readFields } from '../tmux/fields.js';
 export const PANE_VARIABLE = 'berthSession';
 /** iTerm2 user variable naming the tmux server that pane's client attached to, as `<start>-<pid>` (spec §7.3). */
 export const SERVER_VARIABLE = 'berthServer';
+/** iTerm2 user variable holding the Berth session ID of the session a pane shows (spec §4.4, §7.3). */
+export const SESSION_ID_VARIABLE = 'berthSessionId';
 
 export function setUserVar(name: string, value: string): string {
   return `\x1b]1337;SetUserVar=${name}=${Buffer.from(value).toString('base64')}\x07`;
@@ -77,7 +79,8 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   if (isIterm2(client.termtype)) {
     try {
       const server = ctx.tmux.run(['display-message', '-p', '#{start_time}-#{pid}'], true);
-      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + setUserVar(SERVER_VARIABLE, server.ok ? server.stdout.trim() : ''));
+      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + setUserVar(SERVER_VARIABLE, server.ok ? server.stdout.trim() : '')
+        + setUserVar(SESSION_ID_VARIABLE, live.meta.sid ?? ''));
     } catch {
       // The client went away; nothing to mark.
     }

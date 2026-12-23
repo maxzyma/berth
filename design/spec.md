@@ -1140,9 +1140,11 @@ evidence: iTerm2 restores a window's earlier contents with their prompt marks,
 and those say nothing about the shell it starts afterwards.
 A pane whose shell has reported no prompt of its own by the end of the wait is
 told so where the user looks: the script displays one line in that pane,
-naming shell integration as the missing piece. It does so at startup and after
-a client that ended with a failing status. A pane whose client left in order,
-or whose shell reports no status, is not written to. The line is display only
+naming shell integration as the missing piece. It does so in the startup pass
+only, also when the restored contents end in a command that had run. After a
+client ends, a pane is not written to for this reason: a reported status shows
+shell integration at work, and without one the script cannot tell a lost
+server from a detach. The line is display only
 and does not reach the shell. `berth iterm2 install` states the same
 requirement when it writes the script, and so does the extension when it
 installs it.
@@ -2007,7 +2009,9 @@ these sessions Berth writes the state itself.
    base64>` to that client's tty and stamps the session's origin `iterm2`
    (§4.1). The variable belongs to the iTerm2 pane and is saved with it.
    A second variable, `berthServer`, records the tmux server that client
-   attached to: its start time and process ID, as `<start>-<pid>`.
+   attached to: its start time and process ID, as `<start>-<pid>`. A third,
+   `berthSessionId`, records the session's Berth session ID: which pane shows
+   a session is kept by ID, like everything else that belongs to it (§4.4).
    Clients of other terminals are left alone. Before marking a pane, changing
    origin or replaying state, the hook rechecks the client against the session
    it currently shows. A delayed event for a detached or switched client has no
@@ -2015,9 +2019,12 @@ these sessions Berth writes the state itself.
 2. **Reattaching.** `berth iterm2 install` writes an AutoLaunch script that
    runs when iTerm2 starts, after iTerm2 has restored its windows. For every
    pane whose `user.berthSession` is set and which is not attached to tmux,
-   it runs `berth iterm2 reattach <name>`: the core rebuilds the session if it
+   it runs `berth iterm2 reattach <name> --session-id <id>`: the core finds the
+   session with that ID, under whatever name it has now, rebuilds it if it
    is missing (resuming its agent session) and prints the attach command, which
-   the script sends to the pane's shell. Restored shells are still starting
+   the script sends to the pane's shell. A session that only shares the name is
+   not the pane's session. A pane marked by an earlier Berth carries no ID and
+   is resolved by name. Restored shells are still starting
    when the script runs, so the pass keeps asking each pane for its ready
    prompt for up to ten seconds in total. Before restoring any pane, the adapter
    records the ttys already running tmux in this iTerm2 instance. The core checks
@@ -2050,7 +2057,10 @@ these sessions Berth writes the state itself.
    the shell's prompt to appear. A pane marked by an earlier Berth has no
    `berthServer` and returns this way only after it has attached once more.
 4. A pane whose session no longer exists and is in no snapshot is left as a
-   shell with a one-line note on its screen (shown, never run).
+   shell with a one-line note on its screen (shown, never run), and its
+   variables are cleared: the note appears once, and the pane is not offered
+   to a later session that takes the name. Any other failure leaves the
+   variables in place.
 
 ### 7.4 Agent state on the tab
 

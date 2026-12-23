@@ -73,7 +73,7 @@ for name, options, change in [
     ('changed_job', {}, 'job'), ('changed_prompt', {}, 'prompt'), ('changed_owner', {}, 'owner')]:
     pane = Pane(**options)
     calls = []
-    def attach(name, existing_ttys=(), after_server=None, client_status=None):
+    def attach(name, existing_ttys=(), after_server=None, client_status=None, ident=None):
         assert not active
         calls.append(name)
         if change == 'job': pane.job = 'vim'
@@ -112,6 +112,8 @@ class Pane:
         self.injected.append(data.decode())
     async def async_get_screen_contents(self):
         return types.SimpleNamespace(cursor_coord=types.SimpleNamespace(y=7))
+    async def async_set_variable(self, key, value):
+        self.variables[key] = value
     async def async_get_variable(self, key):
         return self.variables.get(key)
     async def async_send_text(self, text):
@@ -160,7 +162,7 @@ for name, variables, first, sequence, prompts, status in [
     pane = Pane(dict(variables, jobName=first), list(prompts))
     jobs, calls = list(sequence), []
     scope['ENDED'].clear()
-    def attach(session_name, existing_ttys=(), after_server=None, client_status=None):
+    def attach(session_name, existing_ttys=(), after_server=None, client_status=None, ident=None):
         calls.append([session_name, list(existing_ttys), after_server, client_status])
         return '' if name == 'declined' or client_status == 0 else 'tmux attach-session -t =saved'
     scope['attach_command'] = attach
@@ -172,11 +174,11 @@ for name, variables, first, sequence, prompts, status in [
     results[name] = {'calls': calls, 'sent': pane.sent, 'asked': pane.asked}
     assert pane.injected == [], name
 # The startup pass: a shell that is still starting, and one that never reports a prompt.
-for name, prompts in [('startup_slow_shell', [None, 'running']), ('startup_no_prompt_reports', [None] * 60), ('startup_restored_marks', ['restored'] * 60), ('startup_session_gone', [])]:
+for name, prompts in [('startup_slow_shell', [None, 'running']), ('startup_no_prompt_reports', [None] * 60), ('startup_restored_marks', ['restored'] * 60), ('startup_restored_command', ['finished'] * 60), ('startup_session_gone', []), ('startup_session_ended', [])]:
     pane = Pane({'user.berthSession': 'saved', 'jobName': 'zsh'}, list(prompts))
-    scope['attach_command'] = lambda *args: None if name == 'startup_session_gone' else 'tmux attach-session -t =saved'
+    scope['attach_command'] = lambda *args: {'startup_session_gone': None, 'startup_session_ended': False}.get(name, 'tmux attach-session -t =saved')
     asyncio.run(scope['start'](None))
-    results[name] = {'sent': pane.sent, 'injected': pane.injected}
+    results[name] = {'sent': pane.sent, 'injected': pane.injected, 'mark': pane.variables.get('user.berthSession')}
 print(json.dumps(results))
 `;
   const result = spawnSync('python3', ['-c', fixture, script], { encoding: 'utf8' });
@@ -194,14 +196,18 @@ print(json.dumps(results))
   assert.equal(cases.again.calls.length, 2, 'every later loss is offered again');
   assert.deepEqual(cases.prompt_never_ready.calls, [], 'no ready prompt: the core is not asked and nothing is typed');
   assert.deepEqual(cases.prompt_never_ready.sent, []);
-  assert.equal(cases.prompt_never_ready.asked, 21, 'the wait is bounded: twenty tries and one look to explain');
-  assert.deepEqual(cases.startup_slow_shell, { sent: ['tmux attach-session -t =saved\n'], injected: [] }, 'the startup pass waits for a starting shell');
+  assert.equal(cases.prompt_never_ready.asked, 20, 'the wait is bounded: twenty tries, and no look to explain after a client ended');
+  assert.deepEqual(cases.startup_slow_shell, { sent: ['tmux attach-session -t =saved\n'], injected: [], mark: 'saved' }, 'the startup pass waits for a starting shell');
   assert.deepEqual(cases.startup_no_prompt_reports.sent, []);
   assert.equal(cases.startup_no_prompt_reports.injected.length, 1, 'a shell that reports no prompt is told in its pane');
   assert.match(cases.startup_no_prompt_reports.injected[0], /shell integration/);
   assert.deepEqual([cases.startup_restored_marks.sent, cases.startup_restored_marks.injected.length], [[], 1], 'prompt marks restored with the contents are not the new shell\'s');
+  assert.deepEqual([cases.startup_restored_command.sent, cases.startup_restored_command.injected.length], [[], 1], 'nor is a restored command that had finished');
   assert.deepEqual(cases.startup_session_gone.sent, []);
-  assert.match(cases.startup_session_gone.injected.join(), /saved could not be restored/, 'spec §7.3 step 4: shown, never run');
+  assert.match(cases.startup_session_gone.injected.join(), /saved could not be restored/, 'a failure is shown, never run');
+  assert.equal(cases.startup_session_gone.mark, 'saved', 'and keeps the pane marked');
+  assert.deepEqual([cases.startup_session_ended.sent, cases.startup_session_ended.mark], [[], ''], 'spec §7.3 step 4: a session gone for good is said once and the pane released');
+  assert.match(cases.startup_session_ended.injected.join(), /saved no longer exists/);
 });
 
 test('the iTerm2 script reports which Berth it runs: current, another, removed or none', (t) => {
@@ -218,7 +224,7 @@ test('the iTerm2 script reports which Berth it runs: current, another, removed o
   assert.deepEqual(inspectIterm2(cli, env), { state: 'outdated', target: 'revision none' }, 'written by an earlier Berth');
   writeFileSync(script, written);
   // Changing the generated script means raising SCRIPT_REVISION and this digest together.
-  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, 'bc4ae31d58c8']);
+  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, 'dd9ddad26e34']);
   rmSync(cli);
   assert.equal(inspectIterm2('/elsewhere/cli.mjs', env).state, 'broken');
 });

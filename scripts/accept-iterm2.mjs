@@ -90,6 +90,9 @@ const resumed = (label) => { try { return readFileSync(join(root, 'argv', names[
 function send(label, text) {
   writeFileSync(join(root, 'cmd', `${Date.now()}-${label}.json`), JSON.stringify({ pane: label, text }));
 }
+function command(label, body) {
+  writeFileSync(join(root, 'cmd', `${Date.now()}-${label}.json`), JSON.stringify({ pane: label, ...body }));
+}
 function endServer() {
   const sessions = need(tmux('list-sessions', '-F', '#{session_name}'), 'list private sessions').split('\n').filter(Boolean);
   if (sessions.some((name) => !name.startsWith(`${tag}-`))) throw new Error(`refusing to end a server with other sessions: ${sessions}`);
@@ -124,10 +127,10 @@ async def marked(connection):
     for window in app.terminal_windows:
         for tab in window.tabs:
             for session in tab.sessions:
-                name = await session.async_get_variable("user.berthSession")
-                for label, wanted in NAMES.items():
-                    if name == wanted:
-                        found[label] = session
+                # The driver's own mark: Berth clears its marks from a pane whose session is gone for good.
+                label = await session.async_get_variable("user.acceptPane")
+                if label in NAMES:
+                    found[label] = session
     return found
 
 async def create(connection):
@@ -144,6 +147,7 @@ async def create(connection):
     panes = dict(zip(NAMES, (first, second, third)))
     await asyncio.sleep(3)
     for label, session in panes.items():
+        await session.async_set_variable("user.acceptPane", label)
         # More output than the scrollback keeps: line numbers must still agree once early lines are dropped.
         await session.async_send_text("seq 1 1500; " + ATTACH[label] + "\\n")
     return panes
@@ -167,18 +171,21 @@ async def drive(connection):
         while True:
             rows = {}
             for label, session in panes.items():
-                job, tty, name, server = [await session.async_get_variable(v) for v in ("jobName", "tty", "user.berthSession", "user.berthServer")]
+                job, tty, name, server, ident = [await session.async_get_variable(v) for v in ("jobName", "tty", "user.berthSession", "user.berthServer", "user.berthSessionId")]
                 prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
                 screen = await session.async_get_screen_contents()
                 text = "".join(screen.line(i).string for i in range(screen.number_of_lines))
-                rows[label] = {"job": job, "tty": tty, "session": name, "server": server, "told": "Berth: this pane was not returned" in text,
+                rows[label] = {"job": job, "tty": tty, "session": name, "server": server, "id": ident, "told": "Berth: this pane was not returned" in text, "released": "no longer exists and was not saved" in text,
                                "prompt": prompt and [prompt.state.name, prompt.command]}
             publish({"panes": rows})
             for name in sorted(os.listdir(ROOT + "/cmd")):
                 with open(ROOT + "/cmd/" + name) as source:
                     command = json.load(source)
                 os.remove(ROOT + "/cmd/" + name)
-                await panes[command["pane"]].async_send_text(command["text"])
+                if "set" in command:
+                    await panes[command["pane"]].async_set_variable(*command["set"])
+                else:
+                    await panes[command["pane"]].async_send_text(command["text"])
             if os.path.exists(ROOT + "/quit"):
                 os.remove(ROOT + "/quit")
                 await iterm2.MainMenu.async_select_menu_item(connection, "Quit iTerm2")
@@ -242,7 +249,7 @@ try {
   check(leaked.length === 0, 'the instance starts without Berth or tmux variables', leaked.join(' '));
   const first = server();
   check(Boolean(until(() => Object.keys(names).every(attached), 60_000)), 'three panes attach to their sessions');
-  check(Boolean(until(() => Object.keys(names).every((label) => pane(label)?.session === names[label] && pane(label)?.server === first), 15_000)),
+  check(Boolean(until(() => Object.keys(names).every((label) => pane(label)?.session === names[label] && pane(label)?.server === first && pane(label)?.id), 15_000)),
     'each pane is marked with its session and server', first);
 
   // 2. A pane detached by hand stays at its shell.
@@ -277,6 +284,9 @@ try {
   check(Boolean(until(() => attached('lost'), 30_000)), 'attached again by hand for the next step');
 
   // 4. Quit, lose the server while iTerm2 is closed, start again.
+  // One pane is marked with a Berth session ID that no session and no snapshot has.
+  command('typed', { set: ['user.berthSessionId', 'gone-for-good'] });
+  sleep(2000);
   writeFileSync(join(root, 'quit'), '');
   check(stop(pid, 0), 'iTerm2 quits from its menu');
   check(Boolean(until(() => scripts('berth.py').length === 0, 8000)), 'the Berth script ends with iTerm2');
@@ -287,7 +297,9 @@ try {
   const restored = until(() => attached('lost'), 90_000);
   check(Boolean(restored), 'after a quit and a lost server, the restored pane is back in its session though its shell starts slowly', state()?.error ?? '');
   check(resumed('lost') === 'resume lost-1', 'its agent session is resumed again');
-  check(!Object.keys(names).some((label) => pane(label)?.told), 'no pane is told anything while reattachment works');
+  const released = until(() => pane('typed')?.released && !pane('typed')?.session && !pane('typed')?.id, 30_000);
+  check(Boolean(released), 'a pane whose session is gone for good says so once and is no longer marked', JSON.stringify(state()?.panes?.typed ?? state()?.error));
+  check(!attached('typed'), 'and nothing is typed into it');
 
   // 4b. Shells without shell integration: nothing is typed, and each pane says why.
   writeFileSync(join(root, 'quit'), '');
@@ -295,7 +307,9 @@ try {
   mkdirSync(join(root, 'plain-shell'));
   for (const token of ['1', '2', '3']) writeFileSync(join(root, 'plain-shell', token), '');
   pid = launch();
-  const told = until(() => Object.keys(names).every((label) => pane(label)?.told), 60_000);
+  // The pane released in step 4 is no longer Berth's. A restored prompt mark that the new shell's own prompt lands on
+  // is not told either; that layout is not produced here.
+  const told = until(() => ['lost', 'kept'].every((label) => pane(label)?.told), 60_000);
   check(Boolean(told), 'restored panes whose shells report no prompt say so, though their contents carry earlier prompt marks', JSON.stringify(state()?.panes ?? state()?.error));
   check(!Object.keys(names).some(attached), 'and nothing is typed into them');
   rmSync(join(root, 'plain-shell'), { recursive: true, force: true });
@@ -327,11 +341,15 @@ try {
   if (remaining.length && remaining.every((name) => name.startsWith(`${tag}-`))) tmux('kill-server');
   // The copy shares the installed application's bundle identifier; a just-ended instance can register it again.
   const registered = () => run(LSREGISTER, ['-dump'], { maxBuffer: 1 << 28 }).stdout.split('\n').some((line) => line.startsWith('path:') && line.includes(`${app} (`));
-  for (let attempt = 0; attempt < 20 && (attempt === 0 || registered()); attempt += 1) {
-    run(LSREGISTER, ['-u', app]);
-    sleep(500);
+  // Not the whole answer: a registration has also arrived up to forty seconds after this script ended, from a
+  // cause not found. Look again a minute after a run and unregister once more; that one has stayed away.
+  run(LSREGISTER, ['-u', app]);
+  let quiet = 0;
+  for (let waited = 0; waited < 60 && quiet < 10; waited += 2) {
+    sleep(2000);
+    if (registered()) { run(LSREGISTER, ['-u', app]); quiet = 0; } else quiet += 2;
   }
-  check(!registered(), 'the dedicated copy is not left registered with LaunchServices');
+  check(quiet >= 10 && !registered(), 'the dedicated copy is not registered with LaunchServices when the run ends');
   if (values.keep) process.stdout.write(`kept ${root}\n`);
   else rmSync(root, { recursive: true, force: true });
 }

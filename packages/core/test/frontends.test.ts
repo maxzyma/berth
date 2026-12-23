@@ -164,6 +164,17 @@ test('I3 reattach rebuilds a missing session and prints the attach command', asy
   const argv = await waitFor(() => sb.argv('r')?.includes('resume') && sb.argv('r'), 'resumed');
   assert.deepEqual(argv.slice(0, 3), ['claude', 'resume', 'r1']);
   assert.equal(sb.cli('iterm2', 'reattach', 'nowhere').status, 4);
+  // A pane marked with a Berth session ID follows that session, not its name (spec §4.4).
+  const id = sb.ctx().tmux.listSessions().find((s) => s.name === 'r')?.meta.sid;
+  assert.ok(id, 'the managed session has an ID');
+  sb.ctx().tmux.run(['rename-session', '-t', '=r', 'renamed']);
+  assert.match(sb.cli('iterm2', 'reattach', 'r', '--session-id', id).stdout.trim(), /=renamed'?$/, 'found under its new name');
+  sb.cli('new', 'claude', '--cwd', sb.makeDir('other'), '--name', 'r');
+  assert.equal(sb.cli('iterm2', 'reattach', 'r', '--session-id', 'not-this-one').status, 4, 'a session that only shares the name is not offered');
+  sb.cli('snapshot');
+  killServer(sb);
+  const again = sb.cli('iterm2', 'reattach', 'r', '--session-id', id);
+  assert.match(again.stdout.trim(), /=renamed'?$/, `rebuilt by ID from the snapshot: ${again.stderr}`);
 });
 
 test('I3 a configured attach command replaces tmux attach', async (t) => {

@@ -805,8 +805,8 @@ manual cases are recorded as checked, and the de-identification check passes.
 - **I1** `iterm2 install` writes only the AutoLaunch script, with absolute tool
   paths; `iterm2 uninstall` removes it; no profiles are written.
 - **I2** With `berth tmux install`, attaching an iTerm2 client to a managed
-  session (or switching it to one) writes `SetUserVar=berthSession` and
-  `SetUserVar=berthServer` to that client's tty and stamps origin `iterm2`;
+  session (or switching it to one) writes `SetUserVar=berthSession`,
+  `SetUserVar=berthServer` and `SetUserVar=berthSessionId` to that client's tty and stamps origin `iterm2`;
   other clients get none of these.
 - **I3** `iterm2 reattach <name>` rebuilds a missing session from the newest
   snapshot (resume template, agent session id) and prints the configured
