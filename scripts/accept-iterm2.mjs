@@ -341,8 +341,8 @@ try {
   if (remaining.length && remaining.every((name) => name.startsWith(`${tag}-`))) tmux('kill-server');
   // The copy shares the installed application's bundle identifier; a just-ended instance can register it again.
   const registered = () => run(LSREGISTER, ['-dump'], { maxBuffer: 1 << 28 }).stdout.split('\n').some((line) => line.startsWith('path:') && line.includes(`${app} (`));
-  // Not the whole answer: a registration has also arrived up to forty seconds after this script ended, from a
-  // cause not found. Look again a minute after a run and unregister once more; that one has stayed away.
+  // This holds only for the moment: a copy kept in a directory macOS scans for applications was registered again
+  // within minutes with nothing running. Keeping it unregistered needs a location that is not scanned.
   run(LSREGISTER, ['-u', app]);
   let quiet = 0;
   for (let waited = 0; waited < 60 && quiet < 10; waited += 2) {
