@@ -16,7 +16,7 @@ import { adoptDiscovered, takeSnapshot } from '../snapshot/take.js';
 import { ensure, restoreFrom, retryRecovery, setRecoveryProfile, setRecoveryOptions, type RestoreResult } from '../restore/ensure.js';
 import { presentState } from '../present/state.js';
 import { installTmux, uninstallTmux } from '../tmux/install.js';
-import { installIterm2, reattach, uninstallIterm2 } from '../iterm2/install.js';
+import { inspectIterm2, installIterm2, ITERM2_REQUIREMENT, reattach, uninstallIterm2 } from '../iterm2/install.js';
 import { clientAttached, clientAttachedWhenReady, clientDetached } from '../present/attach.js';
 import { toolsFor } from '../tools.js';
 
@@ -202,7 +202,10 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       return ExitCode.ok;
     }
     case 'iterm2': {
-      if (rest[0] === 'install') out(installIterm2(toolsFor(ctx, cliPath())).script);
+      if (rest[0] === 'install') {
+        out(installIterm2(toolsFor(ctx, cliPath())).script);
+        process.stderr.write(`${ITERM2_REQUIREMENT}\n`);
+      }
       else if (rest[0] === 'uninstall') out(uninstallIterm2().script);
       else if (rest[0] === 'reattach') {
         const { values, positionals } = parse(rest.slice(1), { 'existing-tty': { type: 'string', multiple: true }, 'after-server': { type: 'string' }, 'client-status': { type: 'string' } });
@@ -267,6 +270,12 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       const environment = checkEnvironment(ctx);
       if (environment.checks.every(c => !['tmux', 'platform'].includes(c.id) || c.ok)) adoptDiscovered(ctx);
       const findings = doctor(ctx);
+      const script = inspectIterm2(cliPath());
+      if (script.state === 'outdated' || script.state === 'broken') {
+        findings.push({ code: 'environment', severity: 'warning', problem: script.state === 'outdated'
+          ? 'iTerm2 integration: its script was written by an earlier Berth; run berth iterm2 install and restart iTerm2'
+          : 'iTerm2 integration: its script runs a Berth installation that was removed; run berth iterm2 install' });
+      }
       out(values.json ? JSON.stringify(findings, null, 2) : findings.map((f) => `${f.session ? `${f.session}: ` : ''}${f.problem}`).join('\n') || 'ok');
       return ExitCode.ok;
     }

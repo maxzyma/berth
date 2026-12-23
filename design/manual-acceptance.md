@@ -128,7 +128,8 @@ or VM after agreeing the interruption window.
 
 `node scripts/accept-iterm2.mjs --app <dedicated copy> --suite <suite>` builds
 this isolated environment, runs steps 2 and 5 and the checks of step 3 that
-need no foreground window, and removes what it installed. It keeps the instance
+need no foreground window, and removes what it installed. Its restart runs
+use shells that start slowly and shells without shell integration. It keeps the instance
 hidden in the background, so a layout it reports after a crash is not a pass of
 step 3. Steps 1, 4 and 6 stay manual.
 

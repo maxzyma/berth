@@ -103,7 +103,9 @@ agent defaults. Missing IDs or executables never silently start a different agen
 While iTerm2 stays open, a pane whose tmux server ended under it returns to its
 session too; a pane you detached, or whose session ended, stays at its shell.
 iTerm2 automatic reattachment requires shell integration and an empty ready
-prompt. Busy programs are left running. From a ready shell,
+prompt. A pane whose shell reports no prompt to iTerm2 says so on its screen,
+and `berth doctor` reports a script that an earlier Berth wrote: run
+`berth iterm2 install` again and restart iTerm2. Busy programs are left running. From a ready shell,
 `berth iterm2 reattach <session>` prints the attachment command for manual use.
 
 Berth reports agent state as iTerm2 [session status](https://iterm2.com/documentation-session-status.html),

@@ -68,6 +68,16 @@ export function reattach(ctx: Context, tools: Tools, session: string, existingTt
   return attachCommand(ctx, tools, session);
 }
 
+/**
+ * Bumped whenever the generated script changes, so a script an earlier Berth
+ * wrote is offered for replacement (spec §6 setup reminders).
+ */
+export const SCRIPT_REVISION = 2;
+
+/** What automatic reattachment needs from the user's shell; shown at install (spec §5.1). */
+export const ITERM2_REQUIREMENT = 'Automatic reattachment needs iTerm2 shell integration in the shells iTerm2 starts '
+  + '(iTerm2 menu > Install Shell Integration), and starts when iTerm2 is next started.';
+
 export function autoLaunchScript(tools: Tools): string {
   const berth = JSON.stringify([tools.node, tools.cli, ...(tools.socketPath ? ['--socket-path', tools.socketPath] : tools.socket ? ['--socket', tools.socket] : [])]);
   return `#!/usr/bin/env python3
@@ -88,8 +98,10 @@ import subprocess
 import iterm2
 
 BERTH = ${berth}
+REVISION = ${SCRIPT_REVISION}
 VARIABLE = "user.${PANE_VARIABLE}"
 SERVER = "user.${SERVER_VARIABLE}"
+SHELLS = {"sh", "bash", "zsh", "fish", "tcsh", "xonsh"}
 WATCHERS = []
 ENDED = {}
 # Recorded at install: iTerm2's PATH for AutoLaunch has neither tmux nor the agent CLIs.
@@ -124,7 +136,7 @@ async def ready_prompt(connection, session, name):
     if await session.async_get_variable(VARIABLE) != name:
         return None
     job = await session.async_get_variable("jobName")
-    if os.path.basename(job or "").lstrip("-") not in {"sh", "bash", "zsh", "fish", "tcsh", "xonsh"}:
+    if os.path.basename(job or "").lstrip("-") not in SHELLS:
         return None
     prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
     if prompt and prompt.state == iterm2.PromptState.EDITING and prompt.command == "":
@@ -132,10 +144,31 @@ async def ready_prompt(connection, session, name):
     return None
 
 
-async def restore_pane(connection, session, name, existing_ttys=(), after_server=None):
+async def show(session, text):
+    """Display a line in the pane; it does not reach the pane's shell."""
     try:
-        # A client that just ended leaves a shell still drawing its prompt.
-        for attempt in range(20 if after_server else 1):
+        await session.async_inject(("\\r\\nBerth: %s\\r\\n" % text).encode())
+    except (AttributeError, iterm2.RPCException):
+        pass
+
+
+async def explain(connection, session, name):
+    """Say why a pane was left alone: in the pane when its shell reports no prompt at all."""
+    print("Berth: reattach deferred for %s; use berth iterm2 reattach from a ready shell." % name)
+    try:
+        if os.path.basename(await session.async_get_variable("jobName") or "").lstrip("-") not in SHELLS:
+            return
+        if await iterm2.async_get_last_prompt(connection, session.session_id) is None:
+            await show(session, "this pane was not returned to %s: its shell reports no prompt to iTerm2. Load iTerm2 shell integration (iTerm2 menu > Install Shell Integration); until then, berth iterm2 reattach %s prints the command." % (name, name))
+    except (AttributeError, iterm2.RPCException):
+        pass
+
+
+async def restore_pane(connection, session, name, existing_ttys=(), after_server=None, attempts=1):
+    """False when the pane's shell showed no ready prompt."""
+    try:
+        # A shell that just started, or whose client just ended, is still drawing its prompt.
+        for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(0.5)
             async with iterm2.Transaction(connection):
@@ -143,17 +176,18 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
             if prompt_id:
                 break
         if not prompt_id:
-            print("Berth: reattach deferred for %s; use berth iterm2 reattach from a ready shell." % name)
-            return
+            return False
         # The ready prompt follows the ended command, so its status has arrived by now.
         status = ENDED.get(session.session_id) if after_server else None
         if after_server and status is None:
-            return
+            return True
         command = await asyncio.get_running_loop().run_in_executor(None, attach_command, name, existing_ttys, after_server, status)
         if not command:
             if command is None or not after_server:
                 print("Berth: automatic reattachment deferred for %s; check existing terminals or berth doctor." % name)
-            return
+            if command is None:
+                await show(session, "%s could not be restored for this pane; berth iterm2 reattach %s says why." % (name, name))
+            return True
         async with iterm2.Transaction(connection):
             if await ready_prompt(connection, session, name) == prompt_id:
                 await session.async_send_text(command + "\\n")
@@ -161,6 +195,7 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
                 print("Berth: pane changed while restoring %s; automatic attachment deferred." % name)
     except (AttributeError, iterm2.RPCException) as error:
         print("Berth: cannot verify shell readiness for %s: %s" % (name, error))
+    return True
 
 
 async def watch_pane(connection, app, session_id):
@@ -177,8 +212,8 @@ async def watch_pane(connection, app, session_id):
             if attached and not now:
                 name = await session.async_get_variable(VARIABLE)
                 server = await session.async_get_variable(SERVER)
-                if name and server:
-                    await restore_pane(connection, session, name, (), server)
+                if name and server and not await restore_pane(connection, session, name, (), server, 20):
+                    await explain(connection, session, name)
             attached = now
 
 
@@ -189,7 +224,7 @@ async def watch_status(connection, session_id):
             _, ENDED[session_id] = await monitor.async_get()
 
 
-async def main(connection):
+async def start(connection):
     app = await iterm2.async_get_app(connection)
     # Window restoration may still be running when AutoLaunch starts.
     for _ in range(20):
@@ -204,11 +239,21 @@ async def main(connection):
                 tty = await session.async_get_variable("tty")
                 if tty:
                     existing_ttys.append(tty)
+        waiting = []
         async for session in panes(app):
             name = await session.async_get_variable(VARIABLE)
-            if not name:
-                continue
-            await restore_pane(connection, session, name, tuple(existing_ttys))
+            if name:
+                waiting.append((session, name))
+        # Restored shells are still starting: ask each again, ten seconds in total.
+        for attempt in range(20):
+            if attempt:
+                await asyncio.sleep(0.5)
+            waiting = [(session, name) for session, name in waiting
+                       if not await restore_pane(connection, session, name, tuple(existing_ttys))]
+            if not waiting:
+                break
+        for session, name in waiting:
+            await explain(connection, session, name)
     except iterm2.RPCException as error:
         # A pane closed during restoration must not end the script before it watches the others.
         print("Berth: startup pass interrupted: %s" % error)
@@ -216,9 +261,13 @@ async def main(connection):
     async def watch(session_id):
         await asyncio.gather(watch_pane(connection, app, session_id), watch_status(connection, session_id))
 
-    # Kept referenced. run_forever ends the script when iTerm2 closes the connection;
-    # run_until_complete would leave it waiting after iTerm2 quits.
-    WATCHERS.append(asyncio.ensure_future(iterm2.EachSessionOnceMonitor.async_foreach_session_create_task(app, watch)))
+    await iterm2.EachSessionOnceMonitor.async_foreach_session_create_task(app, watch)
+
+
+async def main(connection):
+    # run_forever ends the script when iTerm2 closes the connection, but only once main has
+    # returned: a main still waiting on iTerm2 then would wait for good. Kept referenced.
+    WATCHERS.append(asyncio.ensure_future(start(connection)))
 
 
 iterm2.run_forever(main)
@@ -242,12 +291,13 @@ export function uninstallIterm2(env = process.env): Iterm2Paths {
 
 /**
  * Which Berth an installed AutoLaunch script runs: this CLI, another installation,
- * a removed one, or none (spec §6 setup reminders).
+ * a removed one, or none; and whether this CLI would write it differently (spec §6 setup reminders).
  */
-export function inspectIterm2(cliPath: string, env = process.env): { state: 'current' | 'missing' | 'broken' | 'other'; target?: string } {
+export function inspectIterm2(cliPath: string, env = process.env): { state: 'current' | 'missing' | 'broken' | 'other' | 'outdated'; target?: string } {
   const script = iterm2Paths(env).script;
   if (!existsSync(script)) return { state: 'missing' };
-  const line = readFileSync(script, 'utf8').split('\n').find((candidate) => candidate.startsWith('BERTH = '));
+  const text = readFileSync(script, 'utf8');
+  const line = text.split('\n').find((candidate) => candidate.startsWith('BERTH = '));
   let target: { runtime?: unknown; cli?: unknown } = {};
   try {
     const words: unknown = JSON.parse(line?.slice('BERTH = '.length) ?? '');
@@ -256,7 +306,9 @@ export function inspectIterm2(cliPath: string, env = process.env): { state: 'cur
   if (typeof target.runtime !== 'string' || typeof target.cli !== 'string' || !targetsExist(target.runtime, target.cli)) {
     return { state: 'broken', ...(typeof target.cli === 'string' ? { target: target.cli } : {}) };
   }
-  return target.cli === cliPath ? { state: 'current' } : { state: 'other', target: target.cli };
+  if (target.cli !== cliPath) return { state: 'other', target: target.cli };
+  const revision = text.split('\n').find((candidate) => candidate.startsWith('REVISION = '))?.slice('REVISION = '.length) ?? 'none';
+  return revision === String(SCRIPT_REVISION) ? { state: 'current' } : { state: 'outdated', target: `revision ${revision}` };
 }
 
 export function iterm2Installed(env = process.env): boolean {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HookStatus } from '@berthdev/berth';
 import { SetupReminder, type SetupItem, type SetupReminderHost } from '../src/setupReminder.js';
 
-function host(options: { answer?: string; hooks?: HookStatus; otherHooks?: string; tmux?: 'current' | 'missing' | 'other'; iterm2?: 'current' | 'missing' | 'broken' | 'other'; declined?: string[] } = {}) {
+function host(options: { answer?: string; hooks?: HookStatus; otherHooks?: string; tmux?: 'current' | 'missing' | 'other'; iterm2?: 'current' | 'missing' | 'broken' | 'other' | 'outdated'; declined?: string[] } = {}) {
   const calls = { notices: [] as string[], installed: [] as string[], declined: [...options.declined ?? []] };
   const fake: SetupReminderHost = {
     declined: () => calls.declined,
@@ -75,7 +75,7 @@ test('agent hooks that run another Berth installation are offered once per targe
 });
 
 test('an installed iTerm2 integration on another or a removed Berth is offered; none installed is not', async () => {
-  for (const state of ['other', 'broken'] as const) {
+  for (const state of ['other', 'broken', 'outdated'] as const) {
     const { fake, calls } = host({ answer: 'Set Up…', hooks: 'installed', iterm2: state });
     await new SetupReminder(fake).offer(['claude']);
     assert.match(calls.notices[0], /iTerm2 integration/, state);

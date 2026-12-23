@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { autoLaunchScript, attachCommand, inspectIterm2, installIterm2 } from '../src/iterm2/install.js';
+import { autoLaunchScript, attachCommand, inspectIterm2, installIterm2, iterm2Paths, SCRIPT_REVISION } from '../src/iterm2/install.js';
+import { createHash } from 'node:crypto';
 import { toolsFor } from '../src/tools.js';
 import { createContext } from '../src/context.js';
 import { shellSplit } from '../src/shell.js';
@@ -101,7 +102,9 @@ class Transaction:
 class Pane:
     session_id = 'pane'
     def __init__(self, variables, prompts):
-        self.variables, self.prompts, self.sent, self.asked = variables, prompts, [], 0
+        self.variables, self.prompts, self.sent, self.asked, self.injected = variables, prompts, [], 0, []
+    async def async_inject(self, data):
+        self.injected.append(data.decode())
     async def async_get_variable(self, key):
         return self.variables.get(key)
     async def async_send_text(self, text):
@@ -121,11 +124,14 @@ class Monitor:
 async def prompt(connection, session_id):
     pane.asked += 1
     state = pane.prompts.pop(0) if pane.prompts else 'editing'
-    return types.SimpleNamespace(state=state, command='', unique_id='prompt')
+    return state and types.SimpleNamespace(state=state, command='', unique_id='prompt')
 async def no_sleep(seconds): pass
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, VariableMonitor=Monitor,
     VariableScopes=types.SimpleNamespace(SESSION='session-scope'), PromptState=types.SimpleNamespace(EDITING='editing'),
-    async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None)
+    async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None,
+    async_get_app=lambda connection: app_of(), EachSessionOnceMonitor=types.SimpleNamespace(async_foreach_session_create_task=lambda app, watch: no_sleep(0)))
+async def app_of():
+    return types.SimpleNamespace(terminal_windows=[types.SimpleNamespace(tabs=[types.SimpleNamespace(sessions=[pane])])])
 scope = {}
 exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
 scope['asyncio'].sleep = no_sleep
@@ -154,6 +160,13 @@ for name, variables, first, sequence, prompts, status in [
     except Stop:
         pass
     results[name] = {'calls': calls, 'sent': pane.sent, 'asked': pane.asked}
+    assert pane.injected == [], name
+# The startup pass: a shell that is still starting, and one that never reports a prompt.
+for name, prompts in [('startup_slow_shell', [None, 'running']), ('startup_no_prompt_reports', [None] * 60), ('startup_session_gone', [])]:
+    pane = Pane({'user.berthSession': 'saved', 'jobName': 'zsh'}, list(prompts))
+    scope['attach_command'] = lambda *args: None if name == 'startup_session_gone' else 'tmux attach-session -t =saved'
+    asyncio.run(scope['start'](None))
+    results[name] = {'sent': pane.sent, 'injected': pane.injected}
 print(json.dumps(results))
 `;
   const result = spawnSync('python3', ['-c', fixture, script], { encoding: 'utf8' });
@@ -171,7 +184,13 @@ print(json.dumps(results))
   assert.equal(cases.again.calls.length, 2, 'every later loss is offered again');
   assert.deepEqual(cases.prompt_never_ready.calls, [], 'no ready prompt: the core is not asked and nothing is typed');
   assert.deepEqual(cases.prompt_never_ready.sent, []);
-  assert.equal(cases.prompt_never_ready.asked, 20, 'the wait is bounded');
+  assert.equal(cases.prompt_never_ready.asked, 21, 'the wait is bounded: twenty tries and one look to explain');
+  assert.deepEqual(cases.startup_slow_shell, { sent: ['tmux attach-session -t =saved\n'], injected: [] }, 'the startup pass waits for a starting shell');
+  assert.deepEqual(cases.startup_no_prompt_reports.sent, []);
+  assert.equal(cases.startup_no_prompt_reports.injected.length, 1, 'a shell that reports no prompt is told in its pane');
+  assert.match(cases.startup_no_prompt_reports.injected[0], /shell integration/);
+  assert.deepEqual(cases.startup_session_gone.sent, []);
+  assert.match(cases.startup_session_gone.injected.join(), /saved could not be restored/, 'spec §7.3 step 4: shown, never run');
 });
 
 test('the iTerm2 script reports which Berth it runs: current, another, removed or none', (t) => {
@@ -183,6 +202,12 @@ test('the iTerm2 script reports which Berth it runs: current, another, removed o
   installIterm2({ node: process.execPath, cli, tmux: '/usr/bin/true' }, env);
   assert.equal(inspectIterm2(cli, env).state, 'current');
   assert.deepEqual(inspectIterm2('/elsewhere/cli.mjs', env), { state: 'other', target: cli });
+  const script = iterm2Paths(env).script, written = readFileSync(script, 'utf8');
+  writeFileSync(script, written.replace(/^REVISION = .*\n/m, ''));
+  assert.deepEqual(inspectIterm2(cli, env), { state: 'outdated', target: 'revision none' }, 'written by an earlier Berth');
+  writeFileSync(script, written);
+  // Changing the generated script means raising SCRIPT_REVISION and this digest together.
+  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, '8e173957de8c']);
   rmSync(cli);
   assert.equal(inspectIterm2('/elsewhere/cli.mjs', env).state, 'broken');
 });

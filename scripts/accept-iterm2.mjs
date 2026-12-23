@@ -53,7 +53,8 @@ if (!/^[\w.-]+$/.test(suite) || suite === DAILY_SUITE || suite === 'iTerm2') ref
 if (!existsSync(support)) refuse(`suite has no Application Support directory: start the copy once with -suite ${suite}`);
 if (run('defaults', ['read', suite, 'EnableAPIServer']).stdout.trim() !== '1') refuse('enable the Python API in the suite first');
 const instance = () => run('pgrep', ['-f', `${binary} -suite ${suite}`]).stdout.split('\n').filter(Boolean).map(Number);
-const scripts = (name) => run('pgrep', ['-f', join(autoLaunch, name)]).stdout.split('\n').filter(Boolean);
+// iTerm2 starts scripts through another path to the same directory, so match on the suite and the file.
+const scripts = (name) => run('pgrep', ['-f', `${suite.replaceAll('.', '\\.')}.*/Scripts/AutoLaunch/${name.replaceAll('.', '\\.')}`]).stdout.split('\n').filter(Boolean);
 if (instance().length) refuse('that suite is already running');
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'berth-accept-')));
@@ -167,7 +168,9 @@ async def drive(connection):
             for label, session in panes.items():
                 job, tty, name, server = [await session.async_get_variable(v) for v in ("jobName", "tty", "user.berthSession", "user.berthServer")]
                 prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
-                rows[label] = {"job": job, "tty": tty, "session": name, "server": server,
+                screen = await session.async_get_screen_contents()
+                text = "".join(screen.line(i).string for i in range(screen.number_of_lines))
+                rows[label] = {"job": job, "tty": tty, "session": name, "server": server, "told": "Berth: this pane was not returned" in text,
                                "prompt": prompt and [prompt.state.name, prompt.command]}
             publish({"panes": rows})
             for name in sorted(os.listdir(ROOT + "/cmd")):
@@ -201,7 +204,12 @@ try {
   const standin = `${join(root, 'standin.sh')} ${join(root, 'argv')}/{name} claude`;
   writeFileSync(join(root, 'config/berth/config.toml'),
     `[tmux]\nbinary = ${JSON.stringify(shim)}\n\n[agents.claude]\nlaunch = ${JSON.stringify(`${standin} launch {args}`)}\nresume = ${JSON.stringify(`${standin} resume {agent_session_id} {args}`)}\n`);
-  writeFileSync(join(root, 'bashrc'), `export PATH=${dirname(realTmux)}:/usr/bin:/bin:/usr/sbin:/sbin\nunset TMUX TMUX_PANE\nPS1='accept\\$ '\nsource ${JSON.stringify(join(app, 'Contents/Resources/iterm2_shell_integration.bash'))}\n`);
+  writeFileSync(join(root, 'bashrc'), `export PATH=${dirname(realTmux)}:/usr/bin:/bin:/usr/sbin:/sbin\nunset TMUX TMUX_PANE\nPS1='accept\\$ '\n`
+    // One-shot tokens, as for the shim: a shell that takes one starts slowly, or without shell integration
+    // and with the restored contents cleared, whose prompt marks would otherwise stand in for its own.
+    + `for token in ${JSON.stringify(join(root, 'slow-shell'))}/*; do rm "$token" 2>/dev/null && { sleep 3; break; }; done\n`
+    + `for token in ${JSON.stringify(join(root, 'plain-shell'))}/*; do rm "$token" 2>/dev/null && { printf '\\033[2J\\033[H\\033]1337;ClearScrollback\\007'; return; }; done\n`
+    + `source ${JSON.stringify(join(app, 'Contents/Resources/iterm2_shell_integration.bash'))}\n`);
 
   for (const [label, name] of Object.entries(names)) {
     need(berth('new', 'claude', '--name', name, '--cwd', join(root, 'work', label), '--origin', 'iterm2'), `create ${name}`);
@@ -272,10 +280,25 @@ try {
   check(stop(pid, 0), 'iTerm2 quits from its menu');
   check(Boolean(until(() => scripts('berth.py').length === 0, 8000)), 'the Berth script ends with iTerm2');
   endServer();
+  mkdirSync(join(root, 'slow-shell'));
+  for (const token of ['1', '2', '3']) writeFileSync(join(root, 'slow-shell', token), ''); // each restored shell takes three seconds to reach its prompt
   pid = launch();
   const restored = until(() => attached('lost'), 90_000);
-  check(Boolean(restored), 'after a quit and a lost server, the restored pane is back in its session', state()?.error ?? '');
+  check(Boolean(restored), 'after a quit and a lost server, the restored pane is back in its session though its shell starts slowly', state()?.error ?? '');
   check(resumed('lost') === 'resume lost-1', 'its agent session is resumed again');
+  check(!Object.keys(names).some((label) => pane(label)?.told), 'no pane is told anything while reattachment works');
+
+  // 4b. Shells without shell integration: nothing is typed, and each pane says why.
+  writeFileSync(join(root, 'quit'), '');
+  check(stop(pid, 0), 'iTerm2 quits again');
+  mkdirSync(join(root, 'plain-shell'));
+  for (const token of ['1', '2', '3']) writeFileSync(join(root, 'plain-shell', token), '');
+  pid = launch();
+  // Judged on one pane: the others can be reattached on the prompt marks iTerm2 restored before their shells cleared them.
+  const told = until(() => pane('lost')?.told, 60_000);
+  check(Boolean(told), 'a restored pane whose shell reports no prompt says so in the pane', JSON.stringify(state()?.panes?.lost ?? state()?.error));
+  check(!attached('lost'), 'and nothing is typed into it');
+  rmSync(join(root, 'plain-shell'), { recursive: true, force: true });
 
   // 5. Crash. Layout after a crash depends on native state saved while iTerm2 was frontmost, which this run never is.
   if (pid && stop(pid, 'SIGKILL')) {
@@ -289,6 +312,13 @@ try {
 } finally {
   if (pid) stop(pid, 'SIGTERM');
   for (const leftover of [...scripts('berth.py'), ...scripts('berth_accept_driver.py')]) { try { process.kill(Number(leftover), 'SIGTERM'); } catch { /* gone */ } }
+  // A killed iTerm2 leaves its session server and the shells under it running.
+  const servers = () => run('pgrep', ['-f', join(support, 'iTermServer-')]).stdout.split('\n').filter(Boolean);
+  for (const orphan of servers()) {
+    run('pkill', ['-HUP', '-P', orphan]);
+    try { process.kill(Number(orphan), 'SIGTERM'); } catch { /* gone */ }
+  }
+  check(!until(() => servers().length > 0, 2000), 'no session server of the instance is left running');
   rmSync(join(autoLaunch, 'berth_accept_driver.py'), { force: true });
   if (existsSync(backup)) copyFileSync(backup, join(autoLaunch, 'berth.py'));
   else rmSync(join(autoLaunch, 'berth.py'), { force: true });

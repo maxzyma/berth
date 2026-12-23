@@ -18,7 +18,13 @@ test('I1 iterm2 install writes only the AutoLaunch script; uninstall removes it'
   writeFileSync(paths.legacyProfiles, '{"Profiles":[]}');
   const r = sb.cli('iterm2', 'install');
   assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), paths.script);
+  assert.match(r.stderr, /shell integration/, 'the requirement is stated at install');
   const script = readFileSync(paths.script, 'utf8');
+  assert.equal(sb.cli('doctor').stdout.trim(), 'ok');
+  writeFileSync(paths.script, script.replace(/^REVISION = .*\n/m, ''));
+  assert.match(sb.cli('doctor').stdout, /iTerm2 integration: its script was written by an earlier Berth/);
+  writeFileSync(paths.script, script);
   assert.ok(statSync(paths.script).mode & 0o100, 'script is executable');
   assert.ok(script.includes(process.execPath), 'absolute node path');
   assert.match(script, /"--socket-path",/);

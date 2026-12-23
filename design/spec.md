@@ -1134,7 +1134,12 @@ The iTerm readiness check uses [prompt state](https://iterm2.com/python-api/prom
 and an [API transaction](https://iterm2.com/python-api/transaction.html) to keep
 verification and sending input atomic (checked 2026-11-01). It requires shell
 integration, an empty editing prompt and a stable prompt ID; unsupported or busy
-panes remain untouched and receive a deferred-reattachment message in the script log.
+panes receive no input and a deferred-reattachment message in the script log.
+A pane whose shell has reported no prompt at all by the end of the wait is
+told so where the user looks: the script displays one line in that pane,
+naming shell integration as the missing piece. The line is display only and
+does not reach the shell. `berth iterm2 install` states the same requirement
+when it writes the script.
 
 ### 5.3 Snapshot
 
@@ -1880,7 +1885,8 @@ prompts finish, for agents running in live sessions; and right after the user
 creates a session running an agent. One notification lists the missing items — agent hooks
 that are missing, unusable or run another Berth installation, tmux hooks that
 are absent or run another Berth installation, and an installed iTerm2 AutoLaunch
-script that runs another or a removed Berth installation — and **Set Up…** installs
+script that runs another or a removed Berth installation, or that an earlier
+Berth wrote and this one would write differently — and **Set Up…** installs
 the selected ones, replacing hooks that run another installation with ones that run
 this extension's Berth. An older standalone CLI that agent hooks still run would
 otherwise keep handling their events after the extension is upgraded. Each item
@@ -2005,7 +2011,9 @@ these sessions Berth writes the state itself.
    pane whose `user.berthSession` is set and which is not attached to tmux,
    it runs `berth iterm2 reattach <name>`: the core rebuilds the session if it
    is missing (resuming its agent session) and prints the attach command, which
-   the script sends to the pane's shell. Before restoring any pane, the adapter
+   the script sends to the pane's shell. Restored shells are still starting
+   when the script runs, so the pass keeps asking each pane for its ready
+   prompt for up to ten seconds in total. Before restoring any pane, the adapter
    records the ttys already running tmux in this iTerm2 instance. The core checks
    these ttys against the target session's live clients and defers automatic
    attachment if one already shows that session. This prevents duplicate clients
@@ -2103,8 +2111,10 @@ ended without a detach keeps its last status until it is attached again.
   absolute paths to `node`, `berth` and `tmux`. Installed from VS Code, the
   script runs the extension's Berth with the editor runtime, as tmux hooks do,
   so extension upgrades reach it.
-- The AutoLaunch script runs for as long as iTerm2 does. A script written by
-  an earlier Berth ends after its startup pass; `berth iterm2 install` replaces it.
+- The AutoLaunch script runs for as long as iTerm2 does and ends with it, also
+  when iTerm2 goes away during the startup pass. A script written by an earlier
+  Berth keeps its earlier behaviour until `berth iterm2 install` replaces it;
+  the setup reminder (§6) and `berth doctor` report such a script.
 - Berth writes no profiles. Another script that reopens one tab per session
   at startup duplicates panes that iTerm2 already restores; keep only one.
 

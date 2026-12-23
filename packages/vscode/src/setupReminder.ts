@@ -8,7 +8,7 @@ const NEVER = "Don't Ask Again";
 
 export interface SetupItem { key: string; label: string; detail: string; install: () => Promise<void> }
 type TmuxState = { state: 'current' | 'missing' | 'broken' | 'other'; target?: string; key: string };
-type Iterm2State = TmuxState;
+type Iterm2State = Omit<TmuxState, 'state'> & { state: TmuxState['state'] | 'outdated' };
 
 /** Editor surfaces and installers, injected so the policy is unit-testable. */
 export interface SetupReminderHost {
@@ -87,10 +87,11 @@ export class SetupReminder {
 
   private iterm2Items(): SetupItem[] {
     const found = this.host.iterm2();
-    if (found.state !== 'other' && found.state !== 'broken') return [];
+    if (found.state !== 'other' && found.state !== 'broken' && found.state !== 'outdated') return [];
     return [{
       key: `iterm2:${found.key}`, label: 'iTerm2 integration',
       detail: found.state === 'other' ? `Run this extension's Berth instead of ${found.target}.`
+        : found.state === 'outdated' ? 'Its script was written by an earlier Berth. Select to update it, then restart iTerm2.'
         : 'Its Berth installation was removed, so restored iTerm2 panes are not reattached. Select to update it.',
       install: () => this.host.installIterm2(),
     }];

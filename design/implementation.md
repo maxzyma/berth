@@ -836,7 +836,11 @@ manual cases are recorded as checked, and the de-identification check passes.
   variables survived each case (spec §12). With iTerm2 left open, end the
   isolated tmux server: every pane returns to its session; a pane detached by
   hand, and the pane of a last session that ended on its own, stay at their
-  shells. `scripts/accept-iterm2.mjs` runs the cases that need no foreground
+  shells. With shells that take seconds to reach their prompt, every pane still
+  returns after a restart; a pane whose shell has no shell integration is not
+  typed into and shows one line saying so. The script ends when iTerm2 quits
+  or is killed, also while its startup pass is running.
+  `scripts/accept-iterm2.mjs` runs the cases that need no foreground
   window in an isolated instance (manual acceptance, I5).
 
 ### Milestone 4 — public release
