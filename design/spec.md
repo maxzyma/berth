@@ -1133,9 +1133,12 @@ native terminal-outcome reconciliation.
 The iTerm readiness check uses [prompt state](https://iterm2.com/python-api/prompt.html)
 and an [API transaction](https://iterm2.com/python-api/transaction.html) to keep
 verification and sending input atomic (checked 2026-11-01). It requires shell
-integration, an empty editing prompt and a stable prompt ID; unsupported or busy
-panes receive no input and a deferred-reattachment message in the script log.
-A pane whose shell has reported no prompt at all by the end of the wait is
+integration, an empty editing prompt on the cursor's line and a stable prompt
+ID; unsupported or busy panes receive no input and a deferred-reattachment
+message in the script log. A prompt mark above the cursor's line is not
+evidence: iTerm2 restores a window's earlier contents with their prompt marks,
+and those say nothing about the shell it starts afterwards.
+A pane whose shell has reported no prompt of its own by the end of the wait is
 told so where the user looks: the script displays one line in that pane,
 naming shell integration as the missing piece. The line is display only and
 does not reach the shell. `berth iterm2 install` states the same requirement

@@ -45,9 +45,12 @@ class Transaction:
         active = False
 class Pane:
     session_id = 'pane'
-    def __init__(self, job='zsh', state='editing', command='', unique_id='prompt'):
-        self.job, self.state, self.command, self.unique_id = job, state, command, unique_id
+    def __init__(self, job='zsh', state='editing', command='', unique_id='prompt', line=7):
+        self.job, self.state, self.command, self.unique_id, self.line = job, state, command, unique_id, line
         self.name, self.sent = 'saved', []
+    async def async_get_screen_contents(self):
+        assert active
+        return types.SimpleNamespace(cursor_coord=types.SimpleNamespace(y=7))
     async def async_get_variable(self, key):
         assert active
         return self.name if key.startswith('user.') else self.job
@@ -56,7 +59,8 @@ class Pane:
         self.sent.append(text)
 async def prompt(connection, session_id):
     assert active
-    return types.SimpleNamespace(state=pane.state, command=pane.command, unique_id=pane.unique_id)
+    return types.SimpleNamespace(state=pane.state, command=pane.command, unique_id=pane.unique_id,
+        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=pane.line)))
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, PromptState=types.SimpleNamespace(EDITING='editing'), async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None)
 scope = {}
 exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
@@ -65,6 +69,7 @@ for name, options, change in [
     ('ready', {}, None), ('editor', {'job':'vim'}, None),
     ('busy', {'state':'running'}, None), ('typed', {'command':'echo user'}, None),
     ('unknown', {'state':'unknown'}, None), ('no_prompt_id', {'unique_id':None}, None),
+    ('restored_mark', {'line':3}, None),
     ('changed_job', {}, 'job'), ('changed_prompt', {}, 'prompt'), ('changed_owner', {}, 'owner')]:
     pane = Pane(**options)
     calls = []
@@ -85,7 +90,7 @@ print(json.dumps(results))
   const result = spawnSync('python3', ['-c', fixture, script], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const cases = JSON.parse(result.stdout.trim().split('\n').at(-1)!);
-  assert.equal(Object.keys(cases).length, 9);
+  assert.equal(Object.keys(cases).length, 10);
   assert.equal(cases.ready, 1);
 });
 
@@ -105,6 +110,8 @@ class Pane:
         self.variables, self.prompts, self.sent, self.asked, self.injected = variables, prompts, [], 0, []
     async def async_inject(self, data):
         self.injected.append(data.decode())
+    async def async_get_screen_contents(self):
+        return types.SimpleNamespace(cursor_coord=types.SimpleNamespace(y=7))
     async def async_get_variable(self, key):
         return self.variables.get(key)
     async def async_send_text(self, text):
@@ -124,7 +131,9 @@ class Monitor:
 async def prompt(connection, session_id):
     pane.asked += 1
     state = pane.prompts.pop(0) if pane.prompts else 'editing'
-    return state and types.SimpleNamespace(state=state, command='', unique_id='prompt')
+    stale = state == 'restored'
+    return state and types.SimpleNamespace(state='editing' if stale else state, command='', unique_id='prompt',
+        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=3 if stale else 7)))
 async def no_sleep(seconds): pass
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, VariableMonitor=Monitor,
     VariableScopes=types.SimpleNamespace(SESSION='session-scope'), PromptState=types.SimpleNamespace(EDITING='editing'),
@@ -162,7 +171,7 @@ for name, variables, first, sequence, prompts, status in [
     results[name] = {'calls': calls, 'sent': pane.sent, 'asked': pane.asked}
     assert pane.injected == [], name
 # The startup pass: a shell that is still starting, and one that never reports a prompt.
-for name, prompts in [('startup_slow_shell', [None, 'running']), ('startup_no_prompt_reports', [None] * 60), ('startup_session_gone', [])]:
+for name, prompts in [('startup_slow_shell', [None, 'running']), ('startup_no_prompt_reports', [None] * 60), ('startup_restored_marks', ['restored'] * 60), ('startup_session_gone', [])]:
     pane = Pane({'user.berthSession': 'saved', 'jobName': 'zsh'}, list(prompts))
     scope['attach_command'] = lambda *args: None if name == 'startup_session_gone' else 'tmux attach-session -t =saved'
     asyncio.run(scope['start'](None))
@@ -189,6 +198,7 @@ print(json.dumps(results))
   assert.deepEqual(cases.startup_no_prompt_reports.sent, []);
   assert.equal(cases.startup_no_prompt_reports.injected.length, 1, 'a shell that reports no prompt is told in its pane');
   assert.match(cases.startup_no_prompt_reports.injected[0], /shell integration/);
+  assert.deepEqual([cases.startup_restored_marks.sent, cases.startup_restored_marks.injected.length], [[], 1], 'prompt marks restored with the contents are not the new shell\'s');
   assert.deepEqual(cases.startup_session_gone.sent, []);
   assert.match(cases.startup_session_gone.injected.join(), /saved could not be restored/, 'spec §7.3 step 4: shown, never run');
 });
@@ -207,7 +217,7 @@ test('the iTerm2 script reports which Berth it runs: current, another, removed o
   assert.deepEqual(inspectIterm2(cli, env), { state: 'outdated', target: 'revision none' }, 'written by an earlier Berth');
   writeFileSync(script, written);
   // Changing the generated script means raising SCRIPT_REVISION and this digest together.
-  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, '8e173957de8c']);
+  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, '005c6a073f66']);
   rmSync(cli);
   assert.equal(inspectIterm2('/elsewhere/cli.mjs', env).state, 'broken');
 });

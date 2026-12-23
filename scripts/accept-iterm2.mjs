@@ -206,9 +206,9 @@ try {
     `[tmux]\nbinary = ${JSON.stringify(shim)}\n\n[agents.claude]\nlaunch = ${JSON.stringify(`${standin} launch {args}`)}\nresume = ${JSON.stringify(`${standin} resume {agent_session_id} {args}`)}\n`);
   writeFileSync(join(root, 'bashrc'), `export PATH=${dirname(realTmux)}:/usr/bin:/bin:/usr/sbin:/sbin\nunset TMUX TMUX_PANE\nPS1='accept\\$ '\n`
     // One-shot tokens, as for the shim: a shell that takes one starts slowly, or without shell integration
-    // and with the restored contents cleared, whose prompt marks would otherwise stand in for its own.
+    // under restored contents that still carry the prompt marks of the shell before it.
     + `for token in ${JSON.stringify(join(root, 'slow-shell'))}/*; do rm "$token" 2>/dev/null && { sleep 3; break; }; done\n`
-    + `for token in ${JSON.stringify(join(root, 'plain-shell'))}/*; do rm "$token" 2>/dev/null && { printf '\\033[2J\\033[H\\033]1337;ClearScrollback\\007'; return; }; done\n`
+    + `for token in ${JSON.stringify(join(root, 'plain-shell'))}/*; do rm "$token" 2>/dev/null && { return; }; done\n`
     + `source ${JSON.stringify(join(app, 'Contents/Resources/iterm2_shell_integration.bash'))}\n`);
 
   for (const [label, name] of Object.entries(names)) {
@@ -294,10 +294,9 @@ try {
   mkdirSync(join(root, 'plain-shell'));
   for (const token of ['1', '2', '3']) writeFileSync(join(root, 'plain-shell', token), '');
   pid = launch();
-  // Judged on one pane: the others can be reattached on the prompt marks iTerm2 restored before their shells cleared them.
-  const told = until(() => pane('lost')?.told, 60_000);
-  check(Boolean(told), 'a restored pane whose shell reports no prompt says so in the pane', JSON.stringify(state()?.panes?.lost ?? state()?.error));
-  check(!attached('lost'), 'and nothing is typed into it');
+  const told = until(() => Object.keys(names).every((label) => pane(label)?.told), 60_000);
+  check(Boolean(told), 'restored panes whose shells report no prompt say so, though their contents carry earlier prompt marks', JSON.stringify(state()?.panes ?? state()?.error));
+  check(!Object.keys(names).some(attached), 'and nothing is typed into them');
   rmSync(join(root, 'plain-shell'), { recursive: true, force: true });
 
   // 5. Crash. Layout after a crash depends on native state saved while iTerm2 was frontmost, which this run never is.
@@ -327,7 +326,7 @@ try {
   if (remaining.length && remaining.every((name) => name.startsWith(`${tag}-`))) tmux('kill-server');
   // The copy shares the installed application's bundle identifier; a just-ended instance can register it again.
   const registered = () => run(LSREGISTER, ['-dump'], { maxBuffer: 1 << 28 }).stdout.split('\n').some((line) => line.startsWith('path:') && line.includes(`${app} (`));
-  for (let attempt = 0; attempt < 5 && (attempt === 0 || registered()); attempt += 1) {
+  for (let attempt = 0; attempt < 20 && (attempt === 0 || registered()); attempt += 1) {
     run(LSREGISTER, ['-u', app]);
     sleep(500);
   }

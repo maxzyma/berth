@@ -838,7 +838,8 @@ manual cases are recorded as checked, and the de-identification check passes.
   hand, and the pane of a last session that ended on its own, stay at their
   shells. With shells that take seconds to reach their prompt, every pane still
   returns after a restart; a pane whose shell has no shell integration is not
-  typed into and shows one line saying so. The script ends when iTerm2 quits
+  typed into and shows one line saying so, also when its restored contents
+  carry the prompt marks of an earlier shell. The script ends when iTerm2 quits
   or is killed, also while its startup pass is running.
   `scripts/accept-iterm2.mjs` runs the cases that need no foreground
   window in an isolated instance (manual acceptance, I5).

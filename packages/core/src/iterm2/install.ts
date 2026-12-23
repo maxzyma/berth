@@ -139,9 +139,14 @@ async def ready_prompt(connection, session, name):
     if os.path.basename(job or "").lstrip("-") not in SHELLS:
         return None
     prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
-    if prompt and prompt.state == iterm2.PromptState.EDITING and prompt.command == "":
+    if prompt and prompt.state == iterm2.PromptState.EDITING and prompt.command == "" and await at_cursor(session, prompt):
         return prompt.unique_id
     return None
+
+
+async def at_cursor(session, prompt):
+    """A mark above the cursor's line came with restored contents, not from the shell now running."""
+    return prompt.command_range.start.y == (await session.async_get_screen_contents()).cursor_coord.y
 
 
 async def show(session, text):
@@ -158,7 +163,8 @@ async def explain(connection, session, name):
     try:
         if os.path.basename(await session.async_get_variable("jobName") or "").lstrip("-") not in SHELLS:
             return
-        if await iterm2.async_get_last_prompt(connection, session.session_id) is None:
+        prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
+        if prompt is None or not await at_cursor(session, prompt):
             await show(session, "this pane was not returned to %s: its shell reports no prompt to iTerm2. Load iTerm2 shell integration (iTerm2 menu > Install Shell Integration); until then, berth iterm2 reattach %s prints the command." % (name, name))
     except (AttributeError, iterm2.RPCException):
         pass
