@@ -67,3 +67,22 @@ an earlier Berth still runs.
   startup pass collects panes ends that pass for the others; a pane whose
   watcher fails stops being watched until iTerm2 restarts; `berth doctor` does
   not look at a script that runs another installation.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/51390013043)
+for tag `v0.6.2` passed on its fourth attempt: on macOS 15 and macOS 15 Intel,
+455 tests passed, 10 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. The earlier attempts ended because GitHub assigned no macOS
+runner to a job, which then ran no step. npm `latest`,
+[GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.6.2) and
+the VS Code Marketplace publish 0.6.2. `scripts/verify-release.mjs` found the
+npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 217 published files found nothing. The official VSIX is
+installed locally, with all 32 extension payload files matching the archive
+(ignoring VS Code's installation metadata). On that machine the published
+`berth doctor` reported tmux hooks that still ran an earlier Berth, before the
+editor window was reloaded; that it stops reporting after a reload was not
+checked. It was published with the items under *Not verified* still open. See
+the [publication receipt](assets/code-review/release-0.6.2.json).
