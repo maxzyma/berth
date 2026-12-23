@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.2
+
+### iTerm2
+
+- After iTerm2 restarts, restored panes return to their sessions again. The script asked each restored shell for its prompt once, before most shells had started; it now keeps asking for up to ten seconds.
+- A pane follows its session by Berth session ID. A renamed session is still found, and another session that later takes the name is not offered the pane.
+- A pane whose session no longer exists and was not saved says so once on its screen and is no longer tied to it.
+- A restored pane whose shell reports no prompt of its own is never typed into and says once what is missing: iTerm2 shell integration. Prompt marks that iTerm2 restored with a window's earlier contents no longer count as a ready prompt. `berth iterm2 install` and the extension state the requirement when they install the script.
+- The script ends with iTerm2 also when iTerm2 goes away while panes are being restored.
+- To get this, run `berth iterm2 install` again, or accept the extension's reminder, and restart iTerm2. Reload each VS Code window once, so the tmux hooks run this version and mark panes with their session ID.
+
+### Setup
+
+- `berth doctor` and the extension's setup reminder report an iTerm2 script that an earlier Berth wrote.
+- `berth doctor` reports tmux hooks that still run an earlier Berth, as they do after an extension upgrade until its window is reloaded.
+- `berth version` prints the version.
+
 ## 0.6.1
 
 ### iTerm2

@@ -91,7 +91,7 @@ test('tmux hook inspection tells current, other, broken and missing blocks apart
   assert.equal(inspectTmuxHooks(cli, sb.env, runtime).state, 'current');
   assert.match(sb.tmux('show-hooks', '-g', 'session-created[97]'), /ELECTRON_RUN_AS_NODE=1/);
   installTmux(ctx.tmux, other, sb.env, { executable: process.execPath, electron: false });
-  assert.deepEqual(inspectTmuxHooks(cli, sb.env, runtime), { state: 'other', block: inspectTmuxHooks(cli, sb.env, runtime).block, target: other });
+  assert.deepEqual(inspectTmuxHooks(cli, sb.env, runtime), { state: 'other', block: inspectTmuxHooks(cli, sb.env, runtime).block, target: other, executable: process.execPath });
   installTmux(ctx.tmux, join(sb.root, 'removed.js'), sb.env, { executable: process.execPath, electron: false });
   assert.equal(inspectTmuxHooks(cli, sb.env, runtime).state, 'broken');
   writeFileSync(file, `${BEGIN}\nset-hook -g session-created[97] 'unrecognized'\n${END}\n`);

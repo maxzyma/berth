@@ -91,7 +91,7 @@ export function installTmux(tmux: Tmux, cliPath: string, env = process.env, runt
  * Berth installation). `block` identifies an inspected block for remembered answers.
  */
 export function inspectTmuxHooks(cliPath: string, env = process.env, runtime = currentRuntime()):
-  { state: 'current' | 'missing' | 'broken' | 'other'; block?: string; target?: string } {
+  { state: 'current' | 'missing' | 'broken' | 'other'; block?: string; target?: string; executable?: string } {
   const file = tmuxConfPath(env);
   const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const start = text.indexOf(BEGIN), end = text.indexOf(END, start);
@@ -99,7 +99,7 @@ export function inspectTmuxHooks(cliPath: string, env = process.env, runtime = c
   const block = text.slice(start, end + END.length);
   if (block === managedBlock(cliPath, runtime)) return { state: 'current', block };
   const target = hookTarget(block);
-  return { state: target && targetsExist(target.executable, target.cli) ? 'other' : 'broken', block, target: target?.cli };
+  return { state: target && targetsExist(target.executable, target.cli) ? 'other' : 'broken', block, target: target?.cli, executable: target?.executable };
 }
 
 /** The runtime and CLI a written snapshot hook runs; undefined when the line is not Berth's shape. */

@@ -15,7 +15,8 @@ import { doctor } from '../registry/doctor.js';
 import { adoptDiscovered, takeSnapshot } from '../snapshot/take.js';
 import { ensure, restoreFrom, retryRecovery, setRecoveryProfile, setRecoveryOptions, type RestoreResult } from '../restore/ensure.js';
 import { presentState } from '../present/state.js';
-import { installTmux, uninstallTmux } from '../tmux/install.js';
+import { inspectTmuxHooks, installTmux, uninstallTmux } from '../tmux/install.js';
+import { VERSION } from '../version.js';
 import { inspectIterm2, installIterm2, ITERM2_REQUIREMENT, reattach, uninstallIterm2 } from '../iterm2/install.js';
 import { clientAttached, clientAttachedWhenReady, clientDetached } from '../present/attach.js';
 import { toolsFor } from '../tools.js';
@@ -50,7 +51,8 @@ const USAGE = `usage: berth <command> [options]
 global: --socket <name>        tmux -L socket (overrides BERTH_TMUX_SOCKET)
         --socket-path <path>   tmux -S socket (set by Berth's tmux hooks)
 
-run by hooks: hook <agent> <event>, bell --session S, attached --client NAME`;
+run by hooks: hook <agent> <event>, bell --session S, attached --client NAME
+version                    this Berth's version`;
 
 type Out = (text: string) => void;
 
@@ -265,6 +267,9 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       out(values.json ? JSON.stringify(report) : report.checks.map(c => `${c.ok ? 'OK' : c.required ? 'REQUIRED' : 'INFO'} ${c.label}: ${c.detail}`).join('\n'));
       return ExitCode.ok;
     }
+    case 'version':
+      out(VERSION);
+      return ExitCode.ok;
     case 'doctor': {
       const { values } = parse(rest, { json: { type: 'boolean' } });
       const environment = checkEnvironment(ctx);
@@ -275,6 +280,17 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
         findings.push({ code: 'environment', severity: 'warning', problem: script.state === 'outdated'
           ? 'iTerm2 integration: its script was written by an earlier Berth; run berth iterm2 install and restart iTerm2'
           : 'iTerm2 integration: its script runs a Berth installation that was removed; run berth iterm2 install' });
+      }
+      // An editor extension replaces its hooks' Berth only when its window is next loaded (spec §7.3).
+      const hooks = inspectTmuxHooks(cliPath());
+      if (hooks.state === 'other' && hooks.executable && hooks.target) {
+        const asked = spawnSync(hooks.executable, [hooks.target, 'version'],
+          { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
+        const theirs = asked.status === 0 && /^\d+(\.\d+)*$/.test(asked.stdout.trim()) ? asked.stdout.trim() : '';
+        if (!theirs || theirs.localeCompare(VERSION, undefined, { numeric: true }) < 0) {
+          findings.push({ code: 'environment', severity: 'warning', problem: `tmux hooks: they run ${theirs ? `Berth ${theirs}` : 'an earlier Berth'} (${hooks.target}), `
+            + `older than this ${VERSION}; reload the editor window that installed them, or run berth tmux install` });
+        }
       }
       out(values.json ? JSON.stringify(findings, null, 2) : findings.map((f) => `${f.session ? `${f.session}: ` : ''}${f.problem}`).join('\n') || 'ok');
       return ExitCode.ok;

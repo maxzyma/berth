@@ -20,13 +20,19 @@ open, a pane whose tmux server ended under it returns to its session (spec
   after the server ended, with the agent session resumed; a prompt with typed
   text left alone; the pane of a last session that ended on its own left at
   its shell; a restored pane back in its session after a quit during which the
-  server was lost; the script ending with iTerm2 after a quit and after a kill.
+  server was lost.
 - An independent review of the changes found that the pane of a last session
   that ended on its own was pulled back; the client's exit status now decides
   (spec §7.3), with the case above as its check.
 
 ## Not verified
 
+- The script ending with iTerm2 after a quit and after a kill: the run's two
+  checks looked for the script under a path iTerm2 does not start it from and
+  could not fail. Release 0.6.2 checks it for real.
+- Restored panes returning on a machine in daily use: after this release was
+  installed on one, no pane returned when iTerm2 restarted. Release 0.6.2
+  corrects it.
 - A real agent CLI resuming in the returned pane: the runs used stand-in
   agents. Resuming itself is unchanged.
 - Launchers other than a plain `tmux attach`: whether the shell reports the

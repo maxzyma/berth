@@ -10,6 +10,7 @@ import { iterm2Paths, reattach } from '../src/iterm2/install.js';
 import { clearBell } from '../src/registry/sessions.js';
 import { shellQuote } from '../src/shell.js';
 import { Tmux } from '../src/tmux/client.js';
+import { installTmux } from '../src/tmux/install.js';
 
 test('I1 iterm2 install writes only the AutoLaunch script; uninstall removes it', async (t) => {
   const sb = sandbox(t);
@@ -428,4 +429,26 @@ test('a terminal nobody reads never holds up a state write (spec §4.2.2)', (t) 
   // Far more than a pipe holds: a waiting write would stop here for good.
   for (let i = 0; i < 4000; i++) presentState(ctx.tmux, 'web', 'working', { clients: [{ tty: unread, termtype: 'xterm.js' }] });
   assert.ok(Date.now() - started < 10_000);
+});
+
+test('doctor reports tmux hooks that run an earlier Berth, which an editor replaces only on reload', (t) => {
+  const sb = sandbox(t);
+  sb.tmux('new-session', '-d', '-s', 'boot', 'sleep 3600');
+  const version = sb.cli('version').stdout.trim();
+  for (const manifest of ['../../package.json', '../../../vscode/package.json']) {
+    assert.equal(JSON.parse(readFileSync(new URL(manifest, import.meta.url), 'utf8')).version, version, manifest);
+  }
+  assert.equal(sb.cli('tmux', 'install').status, 0);
+  assert.doesNotMatch(sb.cli('doctor').stdout, /tmux hooks:/, 'its own hooks are current');
+  const other = join(sb.root, 'other cli.mjs');
+  for (const [body, expected] of [
+    ['process.exit(2);', /tmux hooks: they run an earlier Berth \(.*other cli\.mjs\), older than this/],
+    ['console.log("0.0.1");', /tmux hooks: they run Berth 0\.0\.1 /],
+    [`console.log(${JSON.stringify(version)});`, undefined],
+  ] as const) {
+    writeFileSync(other, `${body}\n`);
+    installTmux(sb.ctx().tmux, other, sb.env);
+    const found = sb.cli('doctor').stdout;
+    if (expected) assert.match(found, expected); else assert.doesNotMatch(found, /tmux hooks:/);
+  }
 });

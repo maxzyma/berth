@@ -2131,6 +2131,11 @@ ended without a detach keeps its last status until it is attached again.
   when iTerm2 goes away during the startup pass. A script written by an earlier
   Berth keeps its earlier behaviour until `berth iterm2 install` replaces it;
   the setup reminder (§6) and `berth doctor` report such a script.
+- The pane variables are written by the tmux hooks' Berth, which an editor
+  extension replaces only when its window is next loaded. Until then the hooks
+  of an upgraded extension mark panes as the earlier version did. `berth
+  doctor` asks the hooks' Berth for its version (`berth version`) and reports
+  one that is older than itself or does not answer.
 - Berth writes no profiles. Another script that reopens one tab per session
   at startup duplicates panes that iTerm2 already restores; keep only one.
 
