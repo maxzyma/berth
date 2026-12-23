@@ -104,6 +104,8 @@ SERVER = "user.${SERVER_VARIABLE}"
 SHELLS = {"sh", "bash", "zsh", "fish", "tcsh", "xonsh"}
 WATCHERS = []
 ENDED = {}
+# Panes are restored by concurrent tasks on one connection; iTerm2's transactions do not nest.
+TRANSACTION = asyncio.Lock()
 # Recorded at install: iTerm2's PATH for AutoLaunch has neither tmux nor the agent CLIs.
 ENV = dict(os.environ, **${JSON.stringify(tools.env ?? {})})
 ENV["PATH"] = ${JSON.stringify(tools.path ?? '')} or os.environ.get("PATH", "")
@@ -146,7 +148,9 @@ async def ready_prompt(connection, session, name):
 
 async def at_cursor(session, prompt):
     """A mark above the cursor's line came with restored contents, not from the shell now running."""
-    return prompt.command_range.start.y == (await session.async_get_screen_contents()).cursor_coord.y
+    # A shell that marks only where its prompt starts leaves the command range unset.
+    line = max(prompt.command_range.start.y, prompt.prompt_range.end.y)
+    return line == (await session.async_get_screen_contents()).cursor_coord.y
 
 
 async def show(session, text):
@@ -161,10 +165,13 @@ async def explain(connection, session, name):
     """Say why a pane was left alone: in the pane when its shell reports no prompt at all."""
     print("Berth: reattach deferred for %s; use berth iterm2 reattach from a ready shell." % name)
     try:
+        if await session.async_get_variable(VARIABLE) != name:
+            return
         if os.path.basename(await session.async_get_variable("jobName") or "").lstrip("-") not in SHELLS:
             return
         prompt = await iterm2.async_get_last_prompt(connection, session.session_id)
-        if prompt is None or not await at_cursor(session, prompt):
+        # A command that is running or has printed output says nothing about shell integration.
+        if prompt is None or prompt.state == iterm2.PromptState.EDITING and not await at_cursor(session, prompt):
             await show(session, "this pane was not returned to %s: its shell reports no prompt to iTerm2. Load iTerm2 shell integration (iTerm2 menu > Install Shell Integration); until then, berth iterm2 reattach %s prints the command." % (name, name))
     except (AttributeError, iterm2.RPCException):
         pass
@@ -177,7 +184,7 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
         for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(0.5)
-            async with iterm2.Transaction(connection):
+            async with TRANSACTION, iterm2.Transaction(connection):
                 prompt_id = await ready_prompt(connection, session, name)
             if prompt_id:
                 break
@@ -194,7 +201,7 @@ async def restore_pane(connection, session, name, existing_ttys=(), after_server
             if command is None:
                 await show(session, "%s could not be restored for this pane; berth iterm2 reattach %s says why." % (name, name))
             return True
-        async with iterm2.Transaction(connection):
+        async with TRANSACTION, iterm2.Transaction(connection):
             if await ready_prompt(connection, session, name) == prompt_id:
                 await session.async_send_text(command + "\\n")
             else:
@@ -218,7 +225,8 @@ async def watch_pane(connection, app, session_id):
             if attached and not now:
                 name = await session.async_get_variable(VARIABLE)
                 server = await session.async_get_variable(SERVER)
-                if name and server and not await restore_pane(connection, session, name, (), server, 20):
+                # No failing status, no question: a pane left in order stays as it is, unremarked.
+                if name and server and not await restore_pane(connection, session, name, (), server, 20) and ENDED.get(session_id):
                     await explain(connection, session, name)
             attached = now
 
@@ -273,7 +281,9 @@ async def start(connection):
 async def main(connection):
     # run_forever ends the script when iTerm2 closes the connection, but only once main has
     # returned: a main still waiting on iTerm2 then would wait for good. Kept referenced.
-    WATCHERS.append(asyncio.ensure_future(start(connection)))
+    task = asyncio.ensure_future(start(connection))
+    task.add_done_callback(lambda done: done.cancelled() or done.exception() and print("Berth: stopped watching: %r" % done.exception()))
+    WATCHERS.append(task)
 
 
 iterm2.run_forever(main)

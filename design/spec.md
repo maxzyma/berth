@@ -1140,9 +1140,12 @@ evidence: iTerm2 restores a window's earlier contents with their prompt marks,
 and those say nothing about the shell it starts afterwards.
 A pane whose shell has reported no prompt of its own by the end of the wait is
 told so where the user looks: the script displays one line in that pane,
-naming shell integration as the missing piece. The line is display only and
-does not reach the shell. `berth iterm2 install` states the same requirement
-when it writes the script.
+naming shell integration as the missing piece. It does so at startup and after
+a client that ended with a failing status. A pane whose client left in order,
+or whose shell reports no status, is not written to. The line is display only
+and does not reach the shell. `berth iterm2 install` states the same
+requirement when it writes the script, and so does the extension when it
+installs it.
 
 ### 5.3 Snapshot
 

@@ -1,7 +1,7 @@
 /** Berth for VS Code: glue between the editor API and the controller (spec §6). */
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
-import { executionHostSupported, legacyWorkspaceKey } from '@berthdev/berth';
+import { executionHostSupported, legacyWorkspaceKey, ITERM2_REQUIREMENT } from '@berthdev/berth';
 import { hookInstallNotice, hookStatus, hookTarget, limitSynchronousLockWait, renameCommand, versionInspector, ADAPTERS, shellSplit, captureProfile, profileAtRoot, profileEnvironment, type AgentProfile, HostRegistration, createContext, type SessionRow } from '@berthdev/berth';
 import { createSessionFollower } from './sessionFollow.js';
 import { EnvironmentSetup } from './environmentSetup.js';
@@ -391,7 +391,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     iterm2: () => { const found = iterm2.inspect(); return { ...found, key: Iterm2Integration.key(found) }; },
     installIterm2: async () => {
       await iterm2.install();
-      void vscode.window.showInformationMessage('Berth for iTerm2 now runs this extension\'s Berth. Restart iTerm2 to load it.');
+      void vscode.window.showInformationMessage('Berth for iTerm2 now runs this extension\'s Berth. Restart iTerm2 to load it. ' + ITERM2_REQUIREMENT);
     },
   });
   const remind = (agents: string[]) => void reminder.offer(agents).catch((error: Error) => console.error('Berth setup reminder failed', error));

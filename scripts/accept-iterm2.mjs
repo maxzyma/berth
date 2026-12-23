@@ -144,7 +144,8 @@ async def create(connection):
     panes = dict(zip(NAMES, (first, second, third)))
     await asyncio.sleep(3)
     for label, session in panes.items():
-        await session.async_send_text(ATTACH[label] + "\\n")
+        # More output than the scrollback keeps: line numbers must still agree once early lines are dropped.
+        await session.async_send_text("seq 1 1500; " + ATTACH[label] + "\\n")
     return panes
 
 async def drive(connection):

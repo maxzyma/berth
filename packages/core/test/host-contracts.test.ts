@@ -60,7 +60,7 @@ class Pane:
 async def prompt(connection, session_id):
     assert active
     return types.SimpleNamespace(state=pane.state, command=pane.command, unique_id=pane.unique_id,
-        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=pane.line)))
+        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=pane.line)), prompt_range=types.SimpleNamespace(end=types.SimpleNamespace(y=pane.line)))
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, PromptState=types.SimpleNamespace(EDITING='editing'), async_get_last_prompt=prompt, RPCException=RuntimeError, run_forever=lambda main: None)
 scope = {}
 exec(compile(open(sys.argv[1]).read(), 'generated', 'exec'), scope)
@@ -133,7 +133,7 @@ async def prompt(connection, session_id):
     state = pane.prompts.pop(0) if pane.prompts else 'editing'
     stale = state == 'restored'
     return state and types.SimpleNamespace(state='editing' if stale else state, command='', unique_id='prompt',
-        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=3 if stale else 7)))
+        command_range=types.SimpleNamespace(start=types.SimpleNamespace(y=-1)), prompt_range=types.SimpleNamespace(end=types.SimpleNamespace(y=3 if stale else 7)))
 async def no_sleep(seconds): pass
 sys.modules['iterm2'] = types.SimpleNamespace(Transaction=Transaction, VariableMonitor=Monitor,
     VariableScopes=types.SimpleNamespace(SESSION='session-scope'), PromptState=types.SimpleNamespace(EDITING='editing'),
@@ -155,6 +155,7 @@ for name, variables, first, sequence, prompts, status in [
     ('no_server_mark', {'user.berthSession': 'saved'}, 'tmux', ['zsh'], [], 1),
     ('unmarked', {}, 'tmux', ['zsh'], [], 1),
     ('again', both, 'zsh', ['tmux', 'zsh', 'tmux', 'zsh'], [], 1),
+    ('no_integration_detached', both, 'tmux', ['zsh'], [None] * 40, None),
     ('prompt_never_ready', both, 'tmux', ['zsh'], ['running'] * 40, 1)]:
     pane = Pane(dict(variables, jobName=first), list(prompts))
     jobs, calls = list(sequence), []
@@ -217,7 +218,7 @@ test('the iTerm2 script reports which Berth it runs: current, another, removed o
   assert.deepEqual(inspectIterm2(cli, env), { state: 'outdated', target: 'revision none' }, 'written by an earlier Berth');
   writeFileSync(script, written);
   // Changing the generated script means raising SCRIPT_REVISION and this digest together.
-  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, '005c6a073f66']);
+  assert.deepEqual([SCRIPT_REVISION, createHash('sha256').update(autoLaunchScript({ node: '/node', cli: '/cli', tmux: '/tmux' })).digest('hex').slice(0, 12)], [2, 'bc4ae31d58c8']);
   rmSync(cli);
   assert.equal(inspectIterm2('/elsewhere/cli.mjs', env).state, 'broken');
 });
