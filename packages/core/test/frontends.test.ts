@@ -341,24 +341,28 @@ test('I2 hook client identity selects its own session instead of the current cli
 
 test('I2 clients attached before an upgrade are marked without attaching again', (t) => {
   const sb = sandbox(t);
-  for (const name of ['one', 'two']) sb.cli('new', 'shell', '--name', name, '--cwd', sb.makeDir(name));
-  const ttys = { one: join(sb.root, 'one-tty'), two: join(sb.root, 'two-tty') };
+  for (const name of ['one', 'two', 'editor']) sb.cli('new', 'shell', '--name', name, '--cwd', sb.makeDir(name), '--origin', 'vscode');
+  const ttys = { one: join(sb.root, 'one-tty'), two: join(sb.root, 'two-tty'), editor: join(sb.root, 'editor-tty') };
   for (const tty of Object.values(ttys)) writeFileSync(tty, '');
   const ctx = sb.ctx();
-  const tmux = new Proxy(ctx.tmux, { get(target, key) {
+  const listing = (output: string) => new Proxy(ctx.tmux, { get(target, key) {
     if (key === 'run') return (args: string[], allowFailure?: boolean) => {
       if (args[0] !== 'list-clients') return target.run(args, allowFailure);
-      const format = args[args.indexOf('-F') + 1];
-      const output = args.includes('-t') ? `${args[args.indexOf('-t') + 1] === '=one' ? ttys.one : ttys.two}~iTerm2 3.7.0\n`
-        : format.includes('session_name') ? `client-one~one~${ttys.one}~iTerm2 3.7.0\nclient-two~two~${ttys.two}~iTerm2 3.7.0\n`
-          : 'client-one\nclient-two\ngone\n';
+      if (!output) throw new Error('tmux unavailable');
       return { ok: true, stdout: output, stderr: '' };
     };
     const value = Reflect.get(target, key);
     return typeof value === 'function' ? value.bind(target) : value;
   } });
-  assert.equal(markAttachedClients({ ...ctx, tmux }), 3);
-  for (const tty of Object.values(ttys)) assert.match(readFileSync(tty, 'utf8'), /SetUserVar=berthSessionId=/);
+  const clients = `c1~one~${ttys.one}~iTerm2 3.7.0\nc2~two~${ttys.two}~iTerm2 3.7.0\nc3~editor~${ttys.editor}~xterm.js(6.1.0)\n`
+    + `c4~unmanaged~${join(sb.root, 'no-tty')}~iTerm2 3.7.0\nc5~one~${join(sb.root, 'missing', 'tty')}~iTerm2 3.7.0\n`;
+  assert.equal(markAttachedClients({ ...ctx, tmux: listing(clients) }), 2);
+  for (const name of ['one', 'two'] as const) {
+    assert.match(readFileSync(ttys[name], 'utf8'), /SetUserVar=berthSession=.*SetUserVar=berthServer=.*SetUserVar=berthSessionId=/s);
+    assert.equal(sb.tmux('display-message', '-p', '-t', `=${name}:`, '#{@berth_origin}').trim(), 'vscode', 'nothing attached: origin stays');
+  }
+  assert.equal(readFileSync(ttys.editor, 'utf8'), '', 'only iTerm2 panes carry the variables');
+  assert.equal(markAttachedClients({ ...ctx, tmux: listing('') }), 0, 'an unavailable tmux does not fail the installer');
   assert.equal(sb.cli('attached', '--all').status, 0, 'no client attached is not an error');
 });
 

@@ -61,9 +61,18 @@ export function installBundledHooks(
   return result;
 }
 
-/** Clients attached under the replaced runtime get the marks of this one (spec §7.3). */
-export async function markAttachedClients(storage: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  await run(process.execPath, [hookRuntimePath(storage), 'attached', '--all'], {
-    env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000, killSignal: 'SIGKILL',
-  });
+/**
+ * Refresh the runtime; when that replaced an earlier one, the returned promise
+ * marks the clients attached under it as this one does (spec §7.3).
+ */
+export function refreshHookRuntime(bundle: string, storage: string): (env?: NodeJS.ProcessEnv) => Promise<boolean> {
+  const replaced = existsSync(hookRuntimePath(storage)) && !hookRuntimeCurrent(bundle, storage);
+  const cli = prepareHookRuntime(bundle, storage);
+  return async (env = process.env) => {
+    if (!replaced) return false;
+    await run(process.execPath, [cli, 'attached', '--all'], {
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000, killSignal: 'SIGKILL',
+    });
+    return true;
+  };
 }

@@ -2001,9 +2001,11 @@ these sessions Berth writes the state itself.
    the shared lock. Generic current-client formats can refer to another client;
    client hooks need not expose a hook-session field. A vanished client is ignored.
    Terminal identification may arrive after attachment, especially in inactive tabs.
-   Clients that are already attached are marked the same way when `berth tmux
-   install` or `berth iterm2 install` runs, and when an editor extension
-   replaces the Berth its hooks run: they need not attach again.
+   Clients that are already attached get the same pane variables when `berth
+   tmux install` or `berth iterm2 install` runs, and when an editor extension
+   replaces the Berth its hooks run: they need not attach again. Nothing
+   attached then, so the session's origin and what its clients show are left
+   as they are.
    The background hook waits at most five seconds for an empty type to resolve,
    outside the state lock, then rechecks live identity under the lock. Unknown
    types are never guessed to be iTerm2.

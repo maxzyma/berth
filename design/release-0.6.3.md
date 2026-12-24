@@ -9,19 +9,28 @@ pane attached under an earlier Berth need not attach again (spec §7.3).
 
 ## Validation
 
-On macOS, `npm test` ran 473 tests: 462 passed, 11 opt-in tests were skipped,
+On macOS, `npm test` ran 474 tests: 463 passed, 11 opt-in tests were skipped,
 none failed. `scripts/accept-iterm2.mjs` passed its 23 checks in the isolated
-iTerm2 instance. I2 covers marking clients that are already attached, and
-`attached --all` with no client; V11 covers telling a replaced hook runtime
-from a current one.
+iTerm2 instance. I2 covers writing the variables to iTerm2 clients that are
+already attached, leaving origin and other clients alone, and an unavailable
+tmux; V11 covers an extension that replaces an earlier hook runtime, installs
+its first one, or finds it current.
+
+An independent review of the first version of this change found that it ran
+the whole attachment step for every client, which set a session's origin to
+`iterm2` without any attachment, could fail an installer when tmux was
+missing, and waited for the state lock once per client. The released code
+writes only the pane variables, under one lock, and reports no failure. The
+corrected code was not reviewed again.
+
+On the maintainer's machine the hooks' own command, run by hand for the four
+attached iTerm2 clients, left each pane with the server identity and Berth
+session ID that tmux reports, read back from iTerm2. It also changed one
+session's origin, which was restored; that is the defect described above.
 
 ## Not verified
 
 - An extension update that replaces the hooks' Berth and then marks the
-  attached clients was not observed in a real editor window; the mark itself
-  is covered by I2 and the replacement by V11, each in isolation.
-- On the maintainer's machine the same command the hooks run was applied by
-  hand to the four attached iTerm2 clients and exited zero; the pane variables
-  were not read back from iTerm2.
+  attached clients was not observed in a real editor window.
 - Everything under *Not verified* in the [0.6.2 record](release-0.6.2.md)
   still stands.

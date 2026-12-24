@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hookRuntimeCurrent, installBundledHooks, prepareHookRuntime } from '../src/hookRuntime.js';
+import { hookRuntimeCurrent, installBundledHooks, prepareHookRuntime, refreshHookRuntime } from '../src/hookRuntime.js';
 
 const bundle = fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url));
 
@@ -162,4 +162,17 @@ test('Codex upgrade leaves absent, disabled, customized and malformed configurat
   const malformed = await installBundledHooks(bundle, f.storage, 'codex', f.env, 'upgrade');
   assert.equal(malformed.ok, false);
   assert.equal(readFileSync(file, 'utf8'), '{invalid');
+});
+
+test('V11 replacing an earlier runtime marks the clients attached under it', async (t) => {
+  const f = fixture(t);
+  const source = join(f.root, 'bundle.mjs'), record = join(f.root, 'ran');
+  // Stands in for the bundle: records how the extension ran it.
+  writeFileSync(source, `import { appendFileSync } from 'node:fs'; appendFileSync(process.env.RECORD, process.argv.slice(2).join(' ') + '\\n');`);
+  const env = { ...process.env, RECORD: record };
+  assert.equal(await refreshHookRuntime(source, f.storage)(env), false, 'a first installation has no earlier clients');
+  assert.equal(await refreshHookRuntime(source, f.storage)(env), false, 'a current runtime is left alone');
+  writeFileSync(join(f.storage, 'hooks', 'cli.mjs'), 'earlier');
+  assert.equal(await refreshHookRuntime(source, f.storage)(env), true);
+  assert.equal(readFileSync(record, 'utf8'), 'attached --all\n');
 });

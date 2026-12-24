@@ -1,5 +1,4 @@
 /** Berth for VS Code: glue between the editor API and the controller (spec §6). */
-import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { executionHostSupported, legacyWorkspaceKey, ITERM2_REQUIREMENT } from '@berthdev/berth';
@@ -20,7 +19,7 @@ import { applyGroupOrder, moveGroup, savedGroupOrder, shiftGroup } from './group
 import { reminderChoices } from './reminders.js';
 import type { MenuContext } from './view/protocol.js';
 import { SessionsView, VIEW_ID } from './view/sessionsView.js';
-import { hookRuntimeCurrent, hookRuntimePath, installBundledHooks, markAttachedClients, prepareHookRuntime } from './hookRuntime.js';
+import { hookRuntimePath, installBundledHooks, refreshHookRuntime } from './hookRuntime.js';
 import { TmuxHooks } from './tmuxHooks.js';
 import { Iterm2Integration } from './iterm2Integration.js';
 import { SETUP_DECLINED, SetupReminder } from './setupReminder.js';
@@ -59,20 +58,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   void vscode.commands.executeCommand('setContext', 'berth.detailsVisible', false);
   // Editor-host operations never freeze the event loop for the background lock wait.
   limitSynchronousLockWait(5_000);
-  let runtimeReplaced = false;
+  let markAttached: ((env?: NodeJS.ProcessEnv) => Promise<boolean>) | undefined;
   try {
-    const bundle = context.asAbsolutePath('dist/cli.mjs'), storage = context.globalStorageUri.fsPath;
-    runtimeReplaced = existsSync(hookRuntimePath(storage)) && !hookRuntimeCurrent(bundle, storage);
-    prepareHookRuntime(bundle, storage);
+    markAttached = refreshHookRuntime(context.asAbsolutePath('dist/cli.mjs'), context.globalStorageUri.fsPath);
   } catch (error) {
     console.error('Berth: could not update the persistent hook runtime', error);
   }
   const socket = vscode.workspace.getConfiguration('berth').get<string>('tmuxSocket', '');
   const ctx = createContext({ ...process.env, ...(socket ? { BERTH_TMUX_SOCKET: socket } : {}) });
-  if (runtimeReplaced) {
-    void markAttachedClients(context.globalStorageUri.fsPath, ctx.env)
-      .catch((error) => console.error('Berth: could not mark attached clients', error));
-  }
+  void markAttached?.(ctx.env).catch((error) => console.error('Berth: could not mark attached clients', error));
   const identity = currentWorkspaceIdentity();
   const registration = new HostRegistration(ctx.config.stateDir, vscode.env.appName, identity);
   registration.update([]);

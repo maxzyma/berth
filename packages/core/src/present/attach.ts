@@ -78,9 +78,7 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   }
   if (isIterm2(client.termtype)) {
     try {
-      const server = ctx.tmux.run(['display-message', '-p', '#{start_time}-#{pid}'], true);
-      writeTty(client.tty, setUserVar(PANE_VARIABLE, client.session) + setUserVar(SERVER_VARIABLE, server.ok ? server.stdout.trim() : '')
-        + setUserVar(SESSION_ID_VARIABLE, live.meta.sid ?? ''));
+      markPane(ctx, client.tty, client.session, live.meta.sid);
     } catch {
       // The client went away; nothing to mark.
     }
@@ -91,22 +89,39 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
 }
 
 /**
- * Mark every client that is attached now, as the attach hook would: clients
- * attached under an earlier Berth carry only the marks that version wrote.
+ * Write the pane variables to every iTerm2 client that is attached now:
+ * clients attached under an earlier Berth carry only what that version wrote.
+ * Nothing attached, so origin, status and hints are left as they are.
+ * Best effort: the next attachment marks whatever this could not.
  */
 export function markAttachedClients(ctx: Context): number {
-  const result = ctx.tmux.run(['list-clients', '-F', formatFields(['client_name'])], true);
-  if (!result.ok) return 0;
-  let marked = 0;
-  for (const [name] of readFields(result.stdout, 1)) {
-    try {
-      clientAttached(ctx, { name });
-      marked += 1;
-    } catch {
-      // Busy state or a client that left: its next attachment marks it.
-    }
+  try {
+    return withLock(ctx.config.stateDir, () => {
+      const result = ctx.tmux.run(['list-clients', '-F', formatFields(['client_name', 'session_name', 'client_tty', 'client_termtype'])], true);
+      if (!result.ok) return 0;
+      const sessions = ctx.tmux.listSessions();
+      let marked = 0;
+      for (const [, session, tty, termtype] of readFields(result.stdout, 4)) {
+        const live = sessions.find((s) => s.name === session);
+        if (!live?.meta.agent || !isIterm2(termtype)) continue;
+        try {
+          markPane(ctx, tty, session, live.meta.sid);
+          marked += 1;
+        } catch {
+          // The client went away.
+        }
+      }
+      return marked;
+    }, 3000);
+  } catch {
+    return 0;
   }
-  return marked;
+}
+
+function markPane(ctx: Context, tty: string, session: string, sid: string | undefined): void {
+  const server = ctx.tmux.run(['display-message', '-p', '#{start_time}-#{pid}'], true);
+  writeTty(tty, setUserVar(PANE_VARIABLE, session) + setUserVar(SERVER_VARIABLE, server.ok ? server.stdout.trim() : '')
+    + setUserVar(SESSION_ID_VARIABLE, sid ?? ''));
 }
 
 /** Clear the iTerm2 status Berth wrote to `tty`; other ttys are not Berth's to clear. */
