@@ -39,3 +39,22 @@ none failed, and activation replaced that runtime with the extension's own.
   integration instance has no iTerm2 client.
 - Everything under *Not verified* in the [0.6.2 record](release-0.6.2.md)
   still stands.
+
+## Publication
+
+The [release workflow](https://github.com/maxzyma/berth/actions/runs/51595991987)
+for tag `v0.6.3` passed on its sixth attempt: on macOS 15 and macOS 15 Intel,
+457 tests passed, 10 opt-in tests skipped, zero failures; the Linux and Windows
+jobs also passed. The earlier attempts ended because GitHub assigned no macOS
+runner to a job, which then ran no step. npm `latest`,
+[GitHub Releases](https://github.com/maxzyma/berth/releases/tag/v0.6.3) and
+the VS Code Marketplace publish 0.6.3. `scripts/verify-release.mjs` found the
+npm archive identical to the GitHub archive and to the registry's integrity,
+and the Marketplace VSIX identical to the GitHub one. Private-identifier and
+credential scans of the 217 published files found nothing. The official VSIX is
+installed locally, with all 32 extension payload files matching the archive
+(ignoring VS Code's installation metadata). On that machine the published
+`berth iterm2 install` left the origin of every session as it was; `berth
+doctor` reported tmux hooks that still ran 0.6.2, the editor windows not having
+been reloaded yet. It was published with the items under *Not verified* still
+open. See the [publication receipt](assets/code-review/release-0.6.3.json).
