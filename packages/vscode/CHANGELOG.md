@@ -4,7 +4,7 @@
 
 ### iTerm2
 
-- Panes that were attached before an upgrade no longer need to be attached again. `berth tmux install`, `berth iterm2 install` and an extension that replaces the Berth its tmux hooks run now mark every attached client; until 0.6.2 only a new attachment did, so a pane attached earlier kept the marks of the version it was attached under and was not returned after a tmux server loss.
+- Panes that were attached before an upgrade no longer need to be attached again. `berth tmux install`, `berth iterm2 install` and an extension that replaces the Berth its tmux hooks run now write the pane variables to every attached iTerm2 pane, and change nothing else about the session. Until 0.6.2 only a new attachment wrote them, so a pane attached earlier kept the variables of the version it was attached under and was not returned after a tmux server loss.
 
 ## 0.6.2
 

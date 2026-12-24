@@ -782,7 +782,9 @@ manual cases are recorded as checked, and the de-identification check passes.
   flattened; *New Session* lists agents in `berth.newSession.order` first.
 - **V11** Missing hooks never prompt during inventory refresh or window reload;
   session details explain missing bindings. Explicit setup/readiness checks offer
-  hook installation only for supported agents with an identified profile.
+  hook installation only for supported agents with an identified profile. An
+  extension that replaces an earlier hook runtime runs `attached --all` with it;
+  a first installation and a current runtime run nothing.
 - **V8** (manual) The same flows work in Remote-SSH, a Dev Container and WSL.
 - **V9** (manual) OS notifications appear and focus the session when clicked.
 - **V14** (visual) The sessions view, rendered from a model built by the

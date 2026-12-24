@@ -824,7 +824,8 @@ so retry is explicit rather than reporting a successful installation.
 Every command accepts `--socket <name>` (a tmux `-L` server) and
 `--socket-path <path>` (a `-S` server). Run by hooks, not by people: `hook
 <agent> <event>` (§4.2), `bell --session <s>` (§4.2), `attached --client <name>`
-(§7.3). The older `attached --session <s> --tty <t> --termtype <x>` form remains
+(§7.3). Run by an editor extension that replaced the Berth its hooks run:
+`attached --all` (§7.3). The older `attached --session <s> --tty <t> --termtype <x>` form remains
 accepted for installed hooks. Berth's tmux hooks pass the socket of the
 server they run in, so each server's state stays separate.
 
