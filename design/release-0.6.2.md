@@ -83,6 +83,6 @@ credential scans of the 217 published files found nothing. The official VSIX is
 installed locally, with all 32 extension payload files matching the archive
 (ignoring VS Code's installation metadata). On that machine the published
 `berth doctor` reported tmux hooks that still ran an earlier Berth, before the
-editor window was reloaded; that it stops reporting after a reload was not
-checked. It was published with the items under *Not verified* still open. See
+editor window was reloaded, and stopped reporting once it was: the hooks then
+answered 0.6.2. It was published with the items under *Not verified* still open. See
 the [publication receipt](assets/code-review/release-0.6.2.json).
