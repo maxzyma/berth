@@ -28,9 +28,14 @@ attached iTerm2 clients, left each pane with the server identity and Berth
 session ID that tmux reports, read back from iTerm2. It also changed one
 session's origin, which was restored; that is the defect described above.
 
+The VS Code integration suite ran in an isolated VS Code 1.151.1 that started
+with an earlier hook runtime in its storage: 5 tests passed, 1 is pending,
+none failed, and activation replaced that runtime with the extension's own.
+
 ## Not verified
 
-- An extension update that replaces the hooks' Berth and then marks the
-  attached clients was not observed in a real editor window.
+- In a real editor window only the replacement of an earlier hook runtime was
+  observed. That the marking which follows reaches an iTerm2 pane was not: the
+  integration instance has no iTerm2 client.
 - Everything under *Not verified* in the [0.6.2 record](release-0.6.2.md)
   still stands.

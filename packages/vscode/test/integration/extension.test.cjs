@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const vscode = require('vscode');
 const { execFileSync, spawn } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 async function until(check, description) {
   const deadline = Date.now() + 10000;
@@ -19,6 +21,8 @@ suite('Berth for VS Code (integration)', () => {
     const extension = vscode.extensions.getExtension('berthdev.berth');
     assert.ok(extension, 'extension present');
     await extension.activate();
+    assert.ok(readFileSync(process.env.BERTH_TEST_HOOK_RUNTIME).equals(readFileSync(join(extension.extensionPath, 'dist', 'cli.mjs'))),
+      'activation replaces the earlier hook runtime');
     const commands = await vscode.commands.getCommands(true);
     // Berth's own commands, and the workbench commands it relies on.
     for (const id of ['berth.new', 'berth.newInFolder', 'berth.findSession', 'berth.checkSetup', 'berth.retryRecovery', 'berth.recoveryFolder', 'berth.nextAttention', 'berth.focus', 'berth.openToSide', 'berth.detach', 'berth.rename', 'berth.kill', 'berth.adopt', 'berth.applyLayout', 'berth.revertLayout',
