@@ -1,4 +1,4 @@
-import { clientAttached, clientAttachedWhenReady, clientDetached } from '../src/present/attach.js';
+import { clientAttached, clientAttachedWhenReady, clientDetached, markAttachedClients } from '../src/present/attach.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -338,6 +338,29 @@ test('I2 hook client identity selects its own session instead of the current cli
   }
 });
 
+
+test('I2 clients attached before an upgrade are marked without attaching again', (t) => {
+  const sb = sandbox(t);
+  for (const name of ['one', 'two']) sb.cli('new', 'shell', '--name', name, '--cwd', sb.makeDir(name));
+  const ttys = { one: join(sb.root, 'one-tty'), two: join(sb.root, 'two-tty') };
+  for (const tty of Object.values(ttys)) writeFileSync(tty, '');
+  const ctx = sb.ctx();
+  const tmux = new Proxy(ctx.tmux, { get(target, key) {
+    if (key === 'run') return (args: string[], allowFailure?: boolean) => {
+      if (args[0] !== 'list-clients') return target.run(args, allowFailure);
+      const format = args[args.indexOf('-F') + 1];
+      const output = args.includes('-t') ? `${args[args.indexOf('-t') + 1] === '=one' ? ttys.one : ttys.two}~iTerm2 3.7.0\n`
+        : format.includes('session_name') ? `client-one~one~${ttys.one}~iTerm2 3.7.0\nclient-two~two~${ttys.two}~iTerm2 3.7.0\n`
+          : 'client-one\nclient-two\ngone\n';
+      return { ok: true, stdout: output, stderr: '' };
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  assert.equal(markAttachedClients({ ...ctx, tmux }), 3);
+  for (const tty of Object.values(ttys)) assert.match(readFileSync(tty, 'utf8'), /SetUserVar=berthSessionId=/);
+  assert.equal(sb.cli('attached', '--all').status, 0, 'no client attached is not an error');
+});
 
 test('I3 automatic reattachment defers only clients from the startup tty snapshot', (t) => {
   const sb = sandbox(t);

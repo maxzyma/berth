@@ -90,6 +90,25 @@ function attachCurrentClient(ctx: Context, event: AttachedClient): void {
   if (live.meta.origin !== 'vscode') hintHooksOnce(ctx, live.meta.agent, client.tty, live.meta.profile);
 }
 
+/**
+ * Mark every client that is attached now, as the attach hook would: clients
+ * attached under an earlier Berth carry only the marks that version wrote.
+ */
+export function markAttachedClients(ctx: Context): number {
+  const result = ctx.tmux.run(['list-clients', '-F', formatFields(['client_name'])], true);
+  if (!result.ok) return 0;
+  let marked = 0;
+  for (const [name] of readFields(result.stdout, 1)) {
+    try {
+      clientAttached(ctx, { name });
+      marked += 1;
+    } catch {
+      // Busy state or a client that left: its next attachment marks it.
+    }
+  }
+  return marked;
+}
+
 /** Clear the iTerm2 status Berth wrote to `tty`; other ttys are not Berth's to clear. */
 function clearStatus(ctx: Context, tty: string): void {
   const flag = statusFlag(tty);

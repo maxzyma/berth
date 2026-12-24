@@ -2001,6 +2001,9 @@ these sessions Berth writes the state itself.
    the shared lock. Generic current-client formats can refer to another client;
    client hooks need not expose a hook-session field. A vanished client is ignored.
    Terminal identification may arrive after attachment, especially in inactive tabs.
+   Clients that are already attached are marked the same way when `berth tmux
+   install` or `berth iterm2 install` runs, and when an editor extension
+   replaces the Berth its hooks run: they need not attach again.
    The background hook waits at most five seconds for an empty type to resolve,
    outside the state lock, then rechecks live identity under the lock. Unknown
    types are never guessed to be iTerm2.
@@ -2133,7 +2136,8 @@ ended without a detach keeps its last status until it is attached again.
   the setup reminder (§6) and `berth doctor` report such a script.
 - The pane variables are written by the tmux hooks' Berth, which an editor
   extension replaces only when its window is next loaded. Until then the hooks
-  of an upgraded extension mark panes as the earlier version did. `berth
+  of an upgraded extension mark panes as the earlier version did; replacing it
+  marks the attached clients again (step 1). `berth
   doctor` asks the hooks' Berth for its version (`berth version`) and reports
   one that is older than itself or does not answer.
 - Berth writes no profiles. Another script that reopens one tab per session

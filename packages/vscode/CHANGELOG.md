@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+
+### iTerm2
+
+- Panes that were attached before an upgrade no longer need to be attached again. `berth tmux install`, `berth iterm2 install` and an extension that replaces the Berth its tmux hooks run now mark every attached client; until 0.6.2 only a new attachment did, so a pane attached earlier kept the marks of the version it was attached under and was not returned after a tmux server loss.
+
 ## 0.6.2
 
 ### iTerm2

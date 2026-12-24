@@ -3,7 +3,7 @@
   "displayName": "Berth",
   "description": "Manage terminal coding agents in VS Code, track attention, and restore verified agent sessions with tmux.",
   "icon": "media/icon.png",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "publisher": "berthdev",
   "license": "MIT",
   "type": "module",

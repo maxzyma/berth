@@ -10,10 +10,16 @@ export function hookRuntimePath(storage: string): string {
   return join(storage, 'hooks', 'cli.mjs');
 }
 
+/** Whether the hooks already run this extension's Berth. */
+export function hookRuntimeCurrent(bundle: string, storage: string): boolean {
+  const target = hookRuntimePath(storage);
+  return existsSync(target) && readFileSync(target).equals(readFileSync(bundle));
+}
+
 export function prepareHookRuntime(bundle: string, storage: string): string {
   const target = hookRuntimePath(storage);
   const content = readFileSync(bundle);
-  if (existsSync(target) && readFileSync(target).equals(content)) return target;
+  if (hookRuntimeCurrent(bundle, storage)) return target;
   mkdirSync(join(storage, 'hooks'), { recursive: true });
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
@@ -53,4 +59,11 @@ export function installBundledHooks(
   const result = installation.then(execute, execute);
   installation = result;
   return result;
+}
+
+/** Clients attached under the replaced runtime get the marks of this one (spec §7.3). */
+export async function markAttachedClients(storage: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  await run(process.execPath, [hookRuntimePath(storage), 'attached', '--all'], {
+    env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000, killSignal: 'SIGKILL',
+  });
 }

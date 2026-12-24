@@ -807,7 +807,8 @@ manual cases are recorded as checked, and the de-identification check passes.
 - **I2** With `berth tmux install`, attaching an iTerm2 client to a managed
   session (or switching it to one) writes `SetUserVar=berthSession`,
   `SetUserVar=berthServer` and `SetUserVar=berthSessionId` to that client's tty and stamps origin `iterm2`;
-  other clients get none of these.
+  other clients get none of these. `attached --all`, `tmux install` and `iterm2 install`
+  write the same to every client attached at that moment.
 - **I3** `iterm2 reattach <name>` rebuilds a missing session from the newest
   snapshot (resume template, agent session id) and prints the configured
   attach command; for a live session it only prints the command.

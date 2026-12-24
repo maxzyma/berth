@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installBundledHooks, prepareHookRuntime } from '../src/hookRuntime.js';
+import { hookRuntimeCurrent, installBundledHooks, prepareHookRuntime } from '../src/hookRuntime.js';
 
 const bundle = fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url));
 
@@ -46,8 +46,10 @@ test('V11 extension updates refresh the runtime at the same path', (t) => {
   writeFileSync(source, 'first');
   const target = prepareHookRuntime(source, f.storage);
   writeFileSync(source, 'second');
+  assert.equal(hookRuntimeCurrent(source, f.storage), false);
   assert.equal(prepareHookRuntime(source, f.storage), target);
   assert.equal(readFileSync(target, 'utf8'), 'second');
+  assert.equal(hookRuntimeCurrent(source, f.storage), true);
 });
 
 test('V11 installer errors retain their real cause instead of claiming a missing PATH command', async (t) => {

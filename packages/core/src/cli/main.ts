@@ -18,7 +18,7 @@ import { presentState } from '../present/state.js';
 import { inspectTmuxHooks, installTmux, uninstallTmux } from '../tmux/install.js';
 import { VERSION } from '../version.js';
 import { inspectIterm2, installIterm2, ITERM2_REQUIREMENT, reattach, uninstallIterm2 } from '../iterm2/install.js';
-import { clientAttached, clientAttachedWhenReady, clientDetached } from '../present/attach.js';
+import { clientAttached, clientAttachedWhenReady, clientDetached, markAttachedClients } from '../present/attach.js';
 import { toolsFor } from '../tools.js';
 
 const USAGE = `usage: berth <command> [options]
@@ -51,7 +51,7 @@ const USAGE = `usage: berth <command> [options]
 global: --socket <name>        tmux -L socket (overrides BERTH_TMUX_SOCKET)
         --socket-path <path>   tmux -S socket (set by Berth's tmux hooks)
 
-run by hooks: hook <agent> <event>, bell --session S, attached --client NAME
+run by hooks: hook <agent> <event>, bell --session S, attached --client NAME | --all
 version                    this Berth's version`;
 
 type Out = (text: string) => void;
@@ -198,7 +198,10 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       return ExitCode.ok;
     }
     case 'tmux': {
-      if (rest[0] === 'install') out(installTmux(ctx.tmux, cliPath()));
+      if (rest[0] === 'install') {
+        out(installTmux(ctx.tmux, cliPath()));
+        markAttachedClients(ctx);
+      }
       else if (rest[0] === 'uninstall') out(uninstallTmux(ctx.tmux));
       else throw new BerthError(`tmux: expected install or uninstall\n${USAGE}`, ExitCode.usage);
       return ExitCode.ok;
@@ -206,6 +209,7 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
     case 'iterm2': {
       if (rest[0] === 'install') {
         out(installIterm2(toolsFor(ctx, cliPath())).script);
+        markAttachedClients(ctx);
         process.stderr.write(`${ITERM2_REQUIREMENT}\n`);
       }
       else if (rest[0] === 'uninstall') out(uninstallIterm2().script);
@@ -231,8 +235,9 @@ function run(ctx: Context, command: string, rest: string[], out: Out): number {
       return ExitCode.ok;
     }
     case 'attached': {
-      const { values } = parse(rest, { client: { type: 'string' }, session: { type: 'string' }, tty: { type: 'string' }, termtype: { type: 'string' } });
-      if (values.client !== undefined) clientAttachedWhenReady(ctx, values.client);
+      const { values } = parse(rest, { all: { type: 'boolean' }, client: { type: 'string' }, session: { type: 'string' }, tty: { type: 'string' }, termtype: { type: 'string' } });
+      if (values.all) markAttachedClients(ctx);
+      else if (values.client !== undefined) clientAttachedWhenReady(ctx, values.client);
       else clientAttached(ctx, { session: need(values.session, '--session'), tty: need(values.tty, '--tty'), termtype: values.termtype ?? '' });
       return ExitCode.ok;
     }
